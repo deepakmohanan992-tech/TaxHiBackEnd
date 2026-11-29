@@ -79,10 +79,23 @@ public class TripContextServiceTests
         Assert.Equal("VENDOR_REQUIRED", result!.ErrorCode);
     }
 
-    private sealed class FakeRepo(AirportTerminalItem[] terminals) : ISearchRepository
+    [Fact]
+    public async Task Rate_algorithm_comes_from_the_vendor_config()
+    {
+        var service = new TripContextService(new FakeRepo([Cochin], returnTripRatePerc: 150m));
+
+        var result = await service.ResolveAsync(Request("Oneway"), 50m);
+
+        Assert.Equal(150, result!.Context!.RateAlgorithm);
+    }
+
+    private sealed class FakeRepo(AirportTerminalItem[] terminals, decimal? returnTripRatePerc = null) : ISearchRepository
     {
         public Task<PagedResult<AirportTerminalItem>> GetAirportTerminalsAsync(int vendorId, PaginationRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PagedResult<AirportTerminalItem> { Items = terminals, CurrentPage = 1, PageSize = request.PageSize, TotalItems = terminals.Length, TotalPages = 1 });
+
+        public Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(returnTripRatePerc);
 
         public Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<PagedResult<SelectedItems>> GetOutstationLocationsBySearchAsync(LocationSearchRequestDto request, CancellationToken cancellationToken = default) => throw new NotImplementedException();

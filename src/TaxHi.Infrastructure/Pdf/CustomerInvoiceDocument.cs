@@ -92,7 +92,7 @@ public sealed class CustomerInvoiceDocument(
         NoteGroup(col, "Billing", new[] { "Any discrepancy in the bill amount will be considered within 24 hours of the invoice." });
 
         ContactBand(col, "Should you have any questions or require further assistance, please do not hesitate to contact us. We will be happy to help.",
-            data.VendorEmail, configuration["Invoice:SupportPhone"]);
+            data.VendorEmail, "");
         Footer(col, $"We look forward to serving you with {data.VendorName}.", brand, configuration);
     });
 

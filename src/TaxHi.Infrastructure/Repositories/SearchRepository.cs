@@ -150,6 +150,7 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         {
             var yard = new XElement("Yard", new XAttribute("Id", y.YardId));
             if (y.ToPickupKm is { } toPickup) yard.Add(new XAttribute("ToPickupKm", toPickup));
+            if (y.ToDropKm is { } toDrop) yard.Add(new XAttribute("ToDropKm", toDrop));
             return yard;
         })).ToString(SaveOptions.DisableFormatting);
 
@@ -161,6 +162,17 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);
         return (await connection.QueryAsync<VendorYard>(command)).AsList();
+    }
+
+    public async Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default)
+    {
+        var command = new CommandDefinition(
+            commandText: "USP_GetVendorReturnTripRatePerc",
+            parameters: new { VendorId = vendorId },
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<decimal?>(command);
     }
 
     public async Task<PagedResult<AirportTerminalItem>> GetAirportTerminalsAsync(

@@ -35,6 +35,34 @@ public class YardDistanceServiceTests
         Assert.All(route.Lookups, l => Assert.Equal((9.99m, 76.30m), l.To)); // always the pickup, never the drop
     }
 
+    [Theory]
+    [InlineData("Oneway", 150)]
+    [InlineData("Oneway", 200)]
+    [InlineData("Airport", 150)]
+    public async Task Yard_to_drop_is_measured_when_part_of_the_way_back_is_charged(string mode, int algorithm)
+    {
+        var route = new FakeRoute();
+        var result = await Create(route, new VendorYard { YardId = 1, Latitude = 9.9m, Longitude = 76.2m })
+            .GetYardDistancesAsync(Request(mode), new TripContext(mode, algorithm, mode == "Airport" ? 5 : null, mode == "Airport" ? "Pickup" : null));
+
+        Assert.Equal(new YardDistance(1, 10m, 40m), Assert.Single(result));
+        Assert.Equal(2, route.Calls);
+        Assert.Contains(route.Lookups, l => l.To == (10.50m, 76.60m));
+    }
+
+    [Theory]
+    [InlineData(150)]
+    [InlineData(200)]
+    public async Task Round_trip_never_measures_yard_to_drop(int algorithm)
+    {
+        var route = new FakeRoute();
+        var result = await Create(route, new VendorYard { YardId = 1, Latitude = 9.9m, Longitude = 76.2m })
+            .GetYardDistancesAsync(Request("RoundTrip"), new TripContext("RoundTrip", algorithm));
+
+        Assert.Equal(new YardDistance(1, 10m), Assert.Single(result));
+        Assert.Equal(1, route.Calls);
+    }
+
     [Fact]
     public async Task Yard_without_coordinates_is_reported_unresolved_not_zero()
     {
@@ -66,6 +94,7 @@ public class YardDistanceServiceTests
 
     private sealed class FakeRepo(VendorYard[] yards) : ISearchRepository
     {
+        public Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<VendorYard>>(yards);
         public Task<PagedResult<SelectedItems>> GetOutstationLocationsBySearchAsync(LocationSearchRequestDto request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<PagedResult<AvailableCabListing>> GetAvailableCabListingAsync(AvailableCabListingRequestDto request, decimal km, TripContext? trip, IReadOnlyList<YardDistance>? yardDistances, CancellationToken cancellationToken = default) => throw new NotImplementedException();

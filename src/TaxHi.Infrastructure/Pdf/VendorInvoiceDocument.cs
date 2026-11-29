@@ -93,8 +93,8 @@ public sealed class VendorInvoiceDocument(
         }));
 
         ContactBand(col, "Should you have any questions or require further assistance, please do not hesitate to contact us. We will be happy to help.",
-            configuration["Invoice:SupportEmail"], configuration["Invoice:SupportPhone"]);
-        Footer(col, $"Thank you for partnering with {brand}.", brand, configuration);
+            data.VendorEmail, configuration["Invoice:SupportPhone"]);
+        Footer(col, $"Thank you for partnering with {data.VendorName}.", brand, configuration);
     });
 
     /// <summary>Payout arithmetic, kept separate so it can be unit tested.</summary>

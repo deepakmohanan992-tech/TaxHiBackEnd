@@ -16,7 +16,7 @@ public sealed class TripContextService(ISearchRepository searchRepository) : ITr
         if (!TripModes.UsesYardDistances(mode))
             return null;
 
-        var algorithm = ResolveRateAlgorithm(request, journeyKm);
+        var algorithm = await ResolveRateAlgorithm(request, journeyKm, cancellationToken);
         if (mode != TripModes.Airport)
             return new TripContextResult(new TripContext(mode!, algorithm));
 
@@ -38,11 +38,22 @@ public sealed class TripContextService(ISearchRepository searchRepository) : ITr
         return new TripContextResult(null, "AIRPORT_NOT_FOUND", "Neither the pickup nor the drop is an airport terminal of this vendor.");
     }
 
+    /// <summary>Rate algorithm used when the vendor is unknown or has no TaxHiBEVendorConfig row.</summary>
+    internal const int DefaultRateAlgorithm = 100;
+
     /// <summary>
-    /// Rate algorithm (100, 150 or 200) of the trip. The business rule that chooses between them is not defined yet,
-    /// so every trip uses 100 until it is; this is the single place to add it.
+    /// Rate algorithm of the trip: the vendor's ReturnTripRatePerc from TaxHiBEVendorConfig.
+    /// Falls back to <see cref="DefaultRateAlgorithm"/> when there is no vendor or no configured value.
     /// </summary>
-    internal static int ResolveRateAlgorithm(AvailableCabListingRequestDto request, decimal journeyKm) => 100;
+    internal async Task<int> ResolveRateAlgorithm(
+        AvailableCabListingRequestDto request, decimal journeyKm, CancellationToken cancellationToken = default)
+    {
+        if (request.VendorId is null or <= 0)
+            return DefaultRateAlgorithm;
+
+        var perc = await searchRepository.GetReturnTripRatePercAsync(request.VendorId.Value, cancellationToken);
+        return perc is null ? DefaultRateAlgorithm : (int)Math.Round(perc.Value, MidpointRounding.AwayFromZero);
+    }
 
     internal static AirportTerminalItem? FindTerminal(IEnumerable<AirportTerminalItem> terminals, string? placeId, decimal? latitude, decimal? longitude)
     {

@@ -18,6 +18,9 @@ public interface ISearchRepository
     /// <summary>Active yards (TransportVendorYard) of one vendor, or of every vendor when <paramref name="vendorId"/> is null.</summary>
     Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default);
 
+    /// <summary>ReturnTripRatePerc of the vendor (TaxHiBEVendorConfig), or null when the vendor has no config row.</summary>
+    Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default);
+
     /// <summary>Active airport terminals of the sector the vendor belongs to, popular first, searchable and paginated.</summary>
     Task<PagedResult<AirportTerminalItem>> GetAirportTerminalsAsync(
         int vendorId,

@@ -196,7 +196,7 @@ internal static class InvoicePdfStyle
         yield return d.IncludedKilometres is > 0 && d.ExtraKmRate is > 0
             ? $"Distance beyond {d.IncludedKilometres.Value.ToString("0.##", CultureInfo.InvariantCulture)} km is charged at INR {d.ExtraKmRate.Value.ToString("N2", Culture)} per km."
             : "Distance beyond the included kilometres is charged at the applicable per-km rate.";
-        yield return "The fare includes inter-state tax and toll, but not parking.";
+        yield return "Inter-state taxes,toll charges and parking fees are not included in the fare.";
     }
 
     private static CultureInfo BuildCulture()

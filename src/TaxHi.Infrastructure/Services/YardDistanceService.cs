@@ -12,6 +12,9 @@ public sealed class YardDistanceService(
 {
     private const int MaxParallelLookups = 4;
 
+    /// <summary>Rate algorithm that charges none of the drop -> yard leg; above it the drop distance is needed.</summary>
+    internal const int NoReturnLegAlgorithm = TripContextService.DefaultRateAlgorithm;
+
     public async Task<IReadOnlyList<YardDistance>> GetYardDistancesAsync(
         AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default)
     {
@@ -22,32 +25,49 @@ public sealed class YardDistanceService(
             return [];
         }
 
+        // Yard -> drop is only charged for Oneway / Airport above the base algorithm; RoundTrip never needs it.
+        var needsDrop = trip.Mode != TripModes.RoundTrip && trip.RateAlgorithm > NoReturnLegAlgorithm;
+
         using var gate = new SemaphoreSlim(MaxParallelLookups);
 
-        // Only yard -> pickup is measured. Yards sharing a location need one lookup, not one each.
-        var byLocation = yards
+        // Yards sharing a location need one lookup per destination, not one each.
+        var toPickup = yards
             .GroupBy(y => (y.Latitude, y.Longitude))
-            .ToDictionary(g => g.Key, g => LookupToPickupAsync(g.Key.Latitude, g.Key.Longitude));
+            .ToDictionary(g => g.Key, g => LookupAsync(g.Key.Latitude, g.Key.Longitude, request.PickupLatitude, request.PickupLongitude));
 
-        await Task.WhenAll(byLocation.Values);
+        var toDrop = needsDrop
+            ? yards
+                .GroupBy(y => (y.Latitude, y.Longitude))
+                .ToDictionary(g => g.Key, g => LookupAsync(g.Key.Latitude, g.Key.Longitude, request.DropLatitude, request.DropLongitude))
+            : new Dictionary<(decimal?, decimal?), Task<decimal?>>();
+
+        await Task.WhenAll(toPickup.Values.Concat(toDrop.Values));
 
         return yards
             .Select(y =>
             {
-                var toPickup = byLocation[(y.Latitude, y.Longitude)].Result;
-                if (toPickup is null)
+                var pickupKm = toPickup[(y.Latitude, y.Longitude)].Result;
+                if (pickupKm is null)
                     logger.LogWarning("Yard {YardId} has no usable distance to the pickup (coordinates {Lat},{Lng}).", y.YardId, y.Latitude, y.Longitude);
-                return new YardDistance(y.YardId, toPickup);
+
+                decimal? dropKm = null;
+                if (needsDrop)
+                {
+                    dropKm = toDrop[(y.Latitude, y.Longitude)].Result;
+                    if (dropKm is null)
+                        logger.LogWarning("Yard {YardId} has no usable distance to the drop (coordinates {Lat},{Lng}).", y.YardId, y.Latitude, y.Longitude);
+                }
+
+                return new YardDistance(y.YardId, pickupKm, dropKm);
             })
             .ToList();
 
-        async Task<decimal?> LookupToPickupAsync(decimal? latitude, decimal? longitude)
+        async Task<decimal?> LookupAsync(decimal? fromLat, decimal? fromLng, decimal? toLat, decimal? toLng)
         {
             await gate.WaitAsync(cancellationToken);
             try
             {
-                return await routeDistanceService.CalculateKmBetweenAsync(
-                    latitude, longitude, request.PickupLatitude, request.PickupLongitude, cancellationToken);
+                return await routeDistanceService.CalculateKmBetweenAsync(fromLat, fromLng, toLat, toLng, cancellationToken);
             }
             finally
             {

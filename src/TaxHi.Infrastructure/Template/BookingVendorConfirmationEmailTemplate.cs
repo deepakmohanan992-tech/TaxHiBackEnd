@@ -59,8 +59,8 @@ public static class BookingVendorConfirmationEmailTemplate
         sb.Append("</table></td></tr>");
 
         sb.Append("<tr><td style=\"padding:0 24px 24px;font-size:13px;line-height:1.6;color:#555;\">");
-        sb.Append($"<p style=\"margin:0 0 8px;\">For amendments, pickup updates or payment queries, please contact {E(b.BrandName)} Reservations");
-        if (!string.IsNullOrWhiteSpace(b.HelplineEmail)) sb.Append($" at <a href=\"mailto:{E(b.HelplineEmail)}\">{E(b.HelplineEmail)}</a>");
+        sb.Append($"<p style=\"margin:0 0 8px;\">For amendments, pickup updates or payment queries, please contact {E(d.VendorName)} Reservations");
+        if (!string.IsNullOrWhiteSpace(d.VendorWebsite)) sb.Append($" at <a href=\"{E(d.VendorWebsite)}\" target=\"_blank\">{E(d.VendorWebsite)}</a>");
         sb.Append(".</p>");
         sb.Append($"<p style=\"margin:12px 0 0;\">{copy.ThankYou}</p>");
         sb.Append("</td></tr></table></td></tr></table></body></html>");
