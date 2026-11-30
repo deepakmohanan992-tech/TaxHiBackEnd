@@ -19,6 +19,9 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
     public int Seats { get; init; } = -1;
     public int? Recommended { get; init; }
 
+    /// <summary>Optional. When set, only that vehicle (TransportVendorVehilceDetails.VehicleDetailsId) is listed; omitted/null keeps the full listing.</summary>
+    public int? VehicleDetailsId { get; init; }
+
     /// <summary>Oneway | RoundTrip | Airport | Local. Omitted (or Local) keeps the existing km-based pricing. The rate algorithm and airport terminal/direction are worked out by the API.</summary>
     [StringLength(20)] public string? Mode { get; init; }
 }

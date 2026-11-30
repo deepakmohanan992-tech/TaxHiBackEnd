@@ -45,4 +45,5 @@ public sealed class AvailableCabListing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AirportChargeItem>? AirportChargeItems { get; set; }
     /// <summary>OriginalAmount + GSTAmount + AirportCharges.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? FinalFare { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? HalfPayAmount { get; set; }
 }

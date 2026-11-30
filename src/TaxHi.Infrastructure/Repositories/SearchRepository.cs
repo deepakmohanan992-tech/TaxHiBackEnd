@@ -88,6 +88,10 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         parameters.Add("PageSize", request.PageSize, DbType.Int32);
         parameters.Add("Keyword", keyword, DbType.String);
 
+        // Only sent when a vehicle is requested, so a request without it calls the procedure exactly as before.
+        if (request.VehicleDetailsId.HasValue)
+            parameters.Add("VehicleDetailsId", request.VehicleDetailsId, DbType.Int32);
+
         // The trip-mode parameters are only sent for a trip mode, so a request without one calls the procedure
         // exactly as before (and keeps working until the updated procedure is deployed).
         if (trip is not null)
