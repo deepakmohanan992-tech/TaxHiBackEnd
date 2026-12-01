@@ -61,19 +61,19 @@ public class BookingConfirmationWhatsAppServiceTests
         Assert.Equal("", (string?)payload["countryCode"]);
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
-        Assert.Equal(["Deepak Mohanan", "TH1126-13334779", "1", "15/11/2026", "07:00", "oneway", "kochi"], variables);
+        Assert.Equal(["Deepak Mohanan", "One Way Drop", "#TH1126-13334779", "7:00 AM", "15 Nov 2026", "Kochi, Kochi, Kerala, India", "1"], variables);
     }
 
     [Fact]
     public void BuildPayload_honours_a_configured_variable_order_and_hours()
     {
-        var order = new[] { "customer_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location", "hour" };
+        var order = new[] { "customer_name", "booking_id", "hour", "pickup_date", "pickup_time", "trip_type", "pickup_location" };
         var booking = Booking();
         booking.PickupDateTime = new DateTime(2026, 1, 5, 18, 30, 0);
         var payload = BookingConfirmationWhatsAppService.BuildPayload(Config(order: order, hours: "2"), booking, "919876543210");
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
-        Assert.Equal(["Deepak Mohanan", "oneway", "TH1126-13334779", "18:30", "05/01/2026", "kochi", "2"], variables);
+        Assert.Equal(["Deepak Mohanan", "#TH1126-13334779", "2", "5 Jan 2026", "6:30 PM", "One Way Drop", "Kochi, Kochi, Kerala, India"], variables);
     }
 
     [Fact]

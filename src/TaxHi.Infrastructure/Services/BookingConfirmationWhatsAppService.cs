@@ -21,7 +21,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
 
     /// <summary>Positional order of the template's body variables ({{1}}, {{2}}, ...), unless ChaticoWhatsApp:BodyVariableOrder overrides it.</summary>
     public static readonly string[] DefaultVariableOrder =
-        ["customer_name", "booking_id", "hour", "pickup_date", "pickup_time", "trip_type", "pickup_location"];
+        ["customer_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location", "hour"];
 
     private readonly HttpClient _client;
     private readonly IConfiguration _configuration;
@@ -92,12 +92,12 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["customer_name"] = Or(d.CustomerName, "Customer"),
-            ["booking_id"] = (d.BookingNo ?? string.Empty).Trim(),
+            ["booking_id"] = (configuration[$"{Section}:BookingIdPrefix"] ?? "#") + (d.BookingNo ?? string.Empty).Trim(),
             ["hour"] = hours.ToString(CultureInfo.InvariantCulture),
-            ["pickup_date"] = pickup?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "",
-            ["pickup_time"] = pickup?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "",
-            ["trip_type"] = FormatTripType(d.TripType),
-            ["pickup_location"] = FormatLocation(d),
+            ["pickup_date"] = pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "",
+            ["pickup_time"] = pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? "",
+            ["trip_type"] = Or(d.TripType, "Cab"),
+            ["pickup_location"] = Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")),
         };
 
         var order = configuration.GetSection($"{Section}:BodyVariableOrder").Get<string[]>() is { Length: > 0 } configured ? configured : DefaultVariableOrder;
@@ -128,18 +128,6 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
     private static string Setting(IConfiguration configuration, string key) => (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
 
     private static string Or(string? value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
-
-    private static string FormatTripType(string? tripType)
-    {
-        var value = Or(tripType, "Cab").ToLowerInvariant();
-        return value.Replace(" ", "", StringComparison.Ordinal)
-            .Replace("-", "", StringComparison.Ordinal)
-            .Replace("_", "", StringComparison.Ordinal)
-            .Replace("drop", "", StringComparison.Ordinal);
-    }
-
-    private static string FormatLocation(BookingConfirmationEmailDto booking) =>
-        Or(booking.PickupCity, Or(booking.PickupLocation, "your pickup location")).ToLowerInvariant();
 
     private string Sanitize(string? text)
     {
