@@ -40,8 +40,8 @@ public sealed class BookingConfirmationEmailService(
 
             if (string.IsNullOrWhiteSpace(details.CustomerEmail))
                 throw new InvalidOperationException("The booking has no customer email address.");
-            if (string.IsNullOrWhiteSpace(details.GmailUserName) || string.IsNullOrWhiteSpace(details.GmailAppPassword))
-                throw new InvalidOperationException($"Vendor {details.VendorId} has no Gmail credentials configured.");
+            if (!HasCredentials(details))
+                throw new InvalidOperationException("No SMTP credentials are configured (BookingEmail:SmtpServerUserName / SmtpServerPassword).");
 
             var branding = LoadBranding(details);
             // The assistance line shows this booking's vendor contact email; the configured helpline email is the fallback.
@@ -49,7 +49,7 @@ public sealed class BookingConfirmationEmailService(
                 branding = branding with { HelplineEmail = vendorEmail };
             using var message = new MailMessage
             {
-                From = new MailAddress(details.GmailUserName.Trim(), string.IsNullOrWhiteSpace(details.VendorName) ? branding.BrandName : details.VendorName.Trim()),
+                From = new MailAddress(FromEmail(details), string.IsNullOrWhiteSpace(details.VendorName) ? branding.BrandName : details.VendorName.Trim()),
                 Subject = BookingCancellationEmailTemplate.BuildSubject(details),
                 SubjectEncoding = Encoding.UTF8,
                 BodyEncoding = Encoding.UTF8,
@@ -166,7 +166,7 @@ public sealed class BookingConfirmationEmailService(
         var branding = LoadBranding(d);
         using var message = new MailMessage
         {
-            From = new MailAddress(d.GmailUserName!.Trim(), string.IsNullOrWhiteSpace(d.VendorName) ? branding.BrandName : d.VendorName.Trim()),
+            From = new MailAddress(FromEmail(d), string.IsNullOrWhiteSpace(d.VendorName) ? branding.BrandName : d.VendorName.Trim()),
             Subject = BookingVendorConfirmationEmailTemplate.BuildSubject(d),
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
@@ -193,10 +193,25 @@ public sealed class BookingConfirmationEmailService(
         return string.Join(", ", to);
     }
 
-    private static void RequireCredentials(BookingConfirmationEmailDto d)
+    // SMTP account: BookingEmail:SmtpServerUserName / SmtpServerPassword / SmtpFromEmail from appsettings.json.
+    // The vendor's own Gmail credentials (when stored) are only a fallback for keys left empty.
+    private string? Cfg(string key) => configuration[$"BookingEmail:{key}"] is { } v && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
+
+    private string SmtpUserName(BookingConfirmationEmailDto d) => Cfg("SmtpServerUserName") ?? d.GmailUserName!.Trim();
+
+    private string SmtpPassword(BookingConfirmationEmailDto d) => Cfg("SmtpServerPassword") ?? d.GmailAppPassword!.Trim();
+
+    /// <summary>The From address: SmtpFromEmail, else the SMTP user name (which falls back to the vendor Gmail address).</summary>
+    private string FromEmail(BookingConfirmationEmailDto d) => Cfg("SmtpFromEmail") ?? SmtpUserName(d);
+
+    private bool HasCredentials(BookingConfirmationEmailDto d) =>
+        !string.IsNullOrWhiteSpace(Cfg("SmtpServerUserName") ?? d.GmailUserName)
+        && !string.IsNullOrWhiteSpace(Cfg("SmtpServerPassword") ?? d.GmailAppPassword);
+
+    private void RequireCredentials(BookingConfirmationEmailDto d)
     {
-        if (string.IsNullOrWhiteSpace(d.GmailUserName) || string.IsNullOrWhiteSpace(d.GmailAppPassword))
-            throw new InvalidOperationException($"Vendor {d.VendorId} has no Gmail credentials configured.");
+        if (!HasCredentials(d))
+            throw new InvalidOperationException("No SMTP credentials are configured (BookingEmail:SmtpServerUserName / SmtpServerPassword).");
     }
 
     /// <summary>CC the account mailbox from BookingEmail:AccountEmail (never hardcoded), skipping addresses already on To.</summary>
@@ -212,7 +227,7 @@ public sealed class BookingConfirmationEmailService(
     {
         var message = new MailMessage
         {
-            From = new MailAddress(d.GmailUserName!.Trim(), string.IsNullOrWhiteSpace(d.VendorName) ? branding.BrandName : d.VendorName.Trim()),
+            From = new MailAddress(FromEmail(d), string.IsNullOrWhiteSpace(d.VendorName) ? branding.BrandName : d.VendorName.Trim()),
             Subject = BookingConfirmationEmailTemplate.BuildSubject(d),
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
@@ -241,7 +256,7 @@ public sealed class BookingConfirmationEmailService(
             EnableSsl = true,
             DeliveryMethod = SmtpDeliveryMethod.Network,
             UseDefaultCredentials = false,
-            Credentials = new NetworkCredential(d.GmailUserName!.Trim(), d.GmailAppPassword!.Trim()),
+            Credentials = new NetworkCredential(SmtpUserName(d), SmtpPassword(d)),
             Timeout = (int)ApiSettings.HttpTimeout(configuration, "BookingEmail").TotalMilliseconds
         };
         await client.SendMailAsync(message, cancellationToken);

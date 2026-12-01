@@ -85,7 +85,7 @@ public sealed class SearchController(
         [FromQuery] PaginationRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await airportTerminalService.GetAirportTerminalsAsync(26, request, cancellationToken);
+        var response = await airportTerminalService.GetAirportTerminalsAsync(userContext.VendorId, request, cancellationToken);
         return StatusCode(response.StatusCode, response);
     }
 
