@@ -5,6 +5,7 @@ namespace TaxHi.Application.Models.Booking;
 public sealed class SaveBookingPaymentRequest
 {
     /// <summary>Client-generated GUID, one per genuine booking submission. Reuse it for double-clicks and retries.</summary>
+    [JsonConverter(typeof(ClientRequestIdJsonConverter))]
     public Guid ClientRequestId { get; init; }
 
     // Customer
