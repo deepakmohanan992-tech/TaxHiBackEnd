@@ -62,7 +62,7 @@ public sealed class BookingConfirmationSmsService : IBookingConfirmationSmsServi
             var uri = BuildRequestUri(_configuration, recipient, BuildMessage(_configuration, booking));
             using var response = await _client.GetAsync(uri, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (response.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode && !GatewayResponse.IndicatesFailure(body))
             {
                 _logger.LogInformation("Chatico SMS accepted the confirmation SMS for booking {BookingNo} to {Mobile} (HTTP {StatusCode}), response {Body}.",
                     booking.BookingNo, masked, (int)response.StatusCode, Sanitize(body));
@@ -82,26 +82,14 @@ public sealed class BookingConfirmationSmsService : IBookingConfirmationSmsServi
         }
     }
 
-    /// <summary>Fills the DLT template. {#hour#} comes from ChaticoSms:BookingConfirmationDriverDetailsHours (default 1).</summary>
+    /// <summary>Fills the DLT template. Chatico uses the first {#alp#} for the customer name, the second for the booking number, and {#num#} for the driver-details hours.</summary>
     public static string BuildMessage(IConfiguration configuration, BookingConfirmationEmailDto d)
     {
-        var pickup = d.PickupDateTime;
         var hours = configuration.GetValue<int?>($"{Section}:{Prefix}DriverDetailsHours") is > 0 and var h ? h : 1;
-        var values = new Dictionary<string, string>
-        {
-            ["{#content#}"] = Or(d.CustomerName, "Customer"),
-            ["{#trip_type#}"] = Or(d.TripType, "Cab"),
-            ["{#booking_id#}"] = (d.BookingNo ?? string.Empty).Trim(),
-            ["{#pickup_time#}"] = pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? "",
-            ["{#pickup_date#}"] = pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "",
-            ["{#pickup_location#}"] = Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")),
-            ["{#hour#}"] = hours.ToString(CultureInfo.InvariantCulture),
-        };
-
         var message = Setting(configuration, "MessageTemplate");
-        foreach (var (placeholder, value) in values)
-            message = message.Replace(placeholder, value, StringComparison.Ordinal);
-        return message;
+        message = ReplaceFirst(message, "{#alp#}", Or(d.CustomerName, "Customer"));
+        message = ReplaceFirst(message, "{#alp#}", (d.BookingNo ?? string.Empty).Trim());
+        return message.Replace("{#num#}", hours.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     /// <summary>Builds the send-sms GET URL. Every value, newlines included, is URL-encoded.</summary>
@@ -135,6 +123,12 @@ public sealed class BookingConfirmationSmsService : IBookingConfirmationSmsServi
     }
 
     private static string Raw(IConfiguration configuration, string key) => (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
+
+    private static string ReplaceFirst(string value, string placeholder, string replacement)
+    {
+        var index = value.IndexOf(placeholder, StringComparison.Ordinal);
+        return index < 0 ? value : value[..index] + replacement + value[(index + placeholder.Length)..];
+    }
 
     /// <summary>BookingConfirmation{key} first; everything except the template id and message falls back to the shared/login value.</summary>
     private static string Setting(IConfiguration configuration, string key)

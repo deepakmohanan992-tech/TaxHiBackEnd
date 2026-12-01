@@ -10,9 +10,7 @@ public class BookingConfirmationSmsServiceTests
 {
     private const string Token = "TEST_ACCESS_TOKEN";
     private const string Signature = "login_signature_abc";
-    private const string Template =
-        "Hi {#content#},\n\nYour {#trip_type#} booking #{#booking_id#} @ {#pickup_time#}, {#pickup_date#}, {#pickup_location#} is confirmed.\n\n" +
-        "You will receive your driver details within {#hour#} hour(s) before your scheduled pickup time.\n\nThank you,\nTeam TaxHi - Aykyam";
+    private const string Template = "Hi {#alp#}, driver details for booking {#alp#} will be shared {#num#} hour before pickup. Voucher sent to your email. Team TaxHi - Aykyam.";
 
     private static IConfiguration Config(bool withTemplate = true, bool enabled = true, string? hours = null)
     {
@@ -59,9 +57,7 @@ public class BookingConfirmationSmsServiceTests
     {
         var message = BookingConfirmationSmsService.BuildMessage(Config(), Booking());
 
-        Assert.Equal(
-            "Hi Deepak Mohanan,\n\nYour One Way Drop booking #TH1126-13334779 @ 7:00 AM, 15 Nov 2026, Kochi, Kochi, Kerala, India is confirmed.\n\n" +
-            "You will receive your driver details within 1 hour(s) before your scheduled pickup time.\n\nThank you,\nTeam TaxHi - Aykyam", message);
+        Assert.Equal("Hi Deepak Mohanan, driver details for booking TH1126-13334779 will be shared 1 hour before pickup. Voucher sent to your email. Team TaxHi - Aykyam.", message);
         Assert.DoesNotContain("{#", message);
     }
 
@@ -71,12 +67,12 @@ public class BookingConfirmationSmsServiceTests
         var booking = Booking();
         booking.PickupDateTime = new DateTime(2026, 1, 5, 18, 30, 0);
         var message = BookingConfirmationSmsService.BuildMessage(Config(hours: "2"), booking);
-        Assert.Contains("@ 6:30 PM, 5 Jan 2026,", message);
-        Assert.Contains("within 2 hour(s)", message);
+        Assert.Contains("booking TH1126-13334779", message);
+        Assert.Contains("shared 2 hour before pickup", message);
     }
 
     [Fact]
-    public void BuildRequestUri_uses_the_booking_template_and_encodes_newlines()
+    public void BuildRequestUri_uses_the_booking_template()
     {
         var uri = BookingConfirmationSmsService.BuildRequestUri(Config(), "919876543210", BookingConfirmationSmsService.BuildMessage(Config(), Booking()));
         var query = ParseQuery(uri);
@@ -88,9 +84,8 @@ public class BookingConfirmationSmsServiceTests
         Assert.Equal("919876543210", query["recipients"]);
         Assert.Equal("AKYMPL", query["smsHeader"]);
         Assert.Equal(12, query.Count);
-        Assert.Contains("%0A%0A", uri.AbsoluteUri);                  // newlines are percent-encoded
-        Assert.DoesNotContain("\n", uri.AbsoluteUri);
-        Assert.Contains("Hi Deepak Mohanan,\n\nYour One Way Drop", query["messageContent"]);
+        Assert.DoesNotContain("{#alp#}", query["messageContent"]);
+        Assert.Contains("Hi Deepak Mohanan, driver details for booking TH1126-13334779", query["messageContent"]);
     }
 
     [Fact]

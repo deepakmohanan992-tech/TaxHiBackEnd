@@ -21,6 +21,7 @@ public sealed class BookingConfirmationEmailService(
     IBookingEmailRepository repository,
     IBookingInvoiceService invoiceService,
     IBookingConfirmationSmsService smsService,
+    IBookingConfirmationWhatsAppService whatsAppService,
     IConfiguration configuration,
     ILogger<BookingConfirmationEmailService> logger) : IBookingConfirmationEmailService
 {
@@ -107,7 +108,8 @@ public sealed class BookingConfirmationEmailService(
         await Task.WhenAll(
             SendOnceAsync(details, "customer", SendCustomerAsync, cancellationToken),
             SendOnceAsync(details, "vendor", SendVendorAsync, cancellationToken),
-            SendSmsOnceAsync(details, cancellationToken));
+            SendSmsOnceAsync(details, cancellationToken),
+            SendWhatsAppOnceAsync(details, cancellationToken));
     }
 
     /// <summary>
@@ -166,6 +168,34 @@ public sealed class BookingConfirmationEmailService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Booking confirmation SMS step failed for booking {BookingId}.", d.BookingId);
+        }
+        finally
+        {
+            if (!sent) ClaimedSends.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>
+    /// The "booking confirmed" WhatsApp message. Like the SMS it only runs from SendBookingConfirmationAsync (after the booking became Confirmed),
+    /// is claimed once per booking, releases the claim when it fails or is skipped, and never throws.
+    /// </summary>
+    private async Task SendWhatsAppOnceAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
+    {
+        var key = $"{d.BookingId}:whatsapp";
+        if (!ClaimedSends.TryAdd(key, 0))
+        {
+            logger.LogInformation("The confirmation WhatsApp message for booking {BookingNo} is already sent or in progress; skipping.", d.BookingNo);
+            return;
+        }
+
+        var sent = false;
+        try
+        {
+            sent = await whatsAppService.SendBookingConfirmedAsync(d, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Booking confirmation WhatsApp step failed for booking {BookingId}.", d.BookingId);
         }
         finally
         {

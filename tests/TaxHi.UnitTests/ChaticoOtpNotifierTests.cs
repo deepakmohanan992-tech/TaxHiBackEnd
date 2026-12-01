@@ -158,7 +158,7 @@ public class ChaticoOtpNotifierTests
         var values = new Dictionary<string, string?>
         {
             ["ChaticoSms:CancellationTemplateId"] = "1777179611275003184",
-            ["ChaticoSms:CancellationMessageTemplate"] = "Your TaxHi - Aykyam cancellation OTP is {#otp#}. Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/",
+            ["ChaticoSms:CancellationMessageTemplate"] = "Your TaxHi - Aykyam cancellation OTP is {#num#} Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/",
         };
         if (ownCredentials)
         {
@@ -182,7 +182,7 @@ public class ChaticoOtpNotifierTests
     {
         var query = ParseQuery(ChaticoOtpNotifier.BuildRequestUri(WithCancellation(), "919876543210", "482913", cancellation: true));
 
-        Assert.Equal("Your TaxHi - Aykyam cancellation OTP is 482913. Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/", query["messageContent"]);
+        Assert.Equal("Your TaxHi - Aykyam cancellation OTP is 482913 Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/", query["messageContent"]);
         Assert.Equal("1777179611275003184", query["templateId"]);
         Assert.Equal("2111737166", query["expire"]);
         Assert.Equal("cancel_signature_xyz", query["authSignature"]);

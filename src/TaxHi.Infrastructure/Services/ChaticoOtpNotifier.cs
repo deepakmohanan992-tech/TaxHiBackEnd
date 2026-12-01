@@ -76,13 +76,14 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
         try
         {
             using var response = await _client.GetAsync(BuildRequestUri(_configuration, recipient, otp, cancellation), cancellationToken);
-            if (response.IsSuccessStatusCode)
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (response.IsSuccessStatusCode && !GatewayResponse.IndicatesFailure(body))
             {
-                _logger.LogInformation("Chatico SMS accepted the {Purpose} OTP for {Mobile} (HTTP {StatusCode}).", purpose, masked, (int)response.StatusCode);
+                _logger.LogInformation("Chatico SMS accepted the {Purpose} OTP for {Mobile} (HTTP {StatusCode}), response {Body}.",
+                    purpose, masked, (int)response.StatusCode, Sanitize(body, otp, cancellation));
                 return;
             }
 
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError("Chatico SMS rejected the {Purpose} OTP for {Mobile}: HTTP {StatusCode}, response {Body}.",
                 purpose, masked, (int)response.StatusCode, Sanitize(body, otp, cancellation));
         }

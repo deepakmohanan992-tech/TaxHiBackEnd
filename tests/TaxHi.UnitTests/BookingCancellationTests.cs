@@ -213,7 +213,7 @@ public class BookingCancellationTests
         {
             var expected = setting.Values.SelectMany(v => v!.Split([',', ';'], StringSplitOptions.TrimEntries)).Distinct().Order().ToList();
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(setting).Build();
-            var service = new BookingConfirmationEmailService(null!, null!, null!, configuration, NullLogger<BookingConfirmationEmailService>.Instance);
+            var service = new BookingConfirmationEmailService(null!, null!, null!, null!, configuration, NullLogger<BookingConfirmationEmailService>.Instance);
 
             var method = typeof(BookingConfirmationEmailService).GetMethod("AccountsTeamEmails", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
             var actual = ((List<string>)method.Invoke(service, null)!).Order().ToList();

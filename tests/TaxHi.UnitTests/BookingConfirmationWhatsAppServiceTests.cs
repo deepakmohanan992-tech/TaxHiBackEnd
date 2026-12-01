@@ -1,0 +1,198 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using TaxHi.Application.Models.Booking;
+using TaxHi.Infrastructure.Services;
+
+namespace TaxHi.UnitTests;
+
+public class BookingConfirmationWhatsAppServiceTests
+{
+    private const string Token = "WA_TEST_TOKEN";
+    private const string Signature = "wa_test_signature";
+
+    private static IConfiguration Config(bool enabled = true, string token = Token, string[]? order = null, string? hours = null)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["ChaticoWhatsApp:Enabled"] = enabled.ToString(),
+            ["ChaticoWhatsApp:Url"] = "https://chatico.test/api/whatsapp/123/v1.0/send-campaign",
+            ["ChaticoWhatsApp:AccessToken"] = token,
+            ["ChaticoWhatsApp:Expire"] = "2111737725",
+            ["ChaticoWhatsApp:AuthSignature"] = Signature,
+            ["ChaticoWhatsApp:CampaignName"] = "camp",
+            ["ChaticoWhatsApp:TemplateName"] = "trip_booking",
+            ["ChaticoWhatsApp:ScheduleTime"] = "0",
+            ["ChaticoWhatsApp:WebHookId"] = "null",
+            ["ChaticoWhatsApp:CountryCode"] = "",
+            ["ChaticoWhatsApp:DriverDetailsHours"] = hours,
+        };
+        for (var i = 0; order is not null && i < order.Length; i++)
+            values[$"ChaticoWhatsApp:BodyVariableOrder:{i}"] = order[i];
+        return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    }
+
+    private static BookingConfirmationEmailDto Booking() => new()
+    {
+        BookingId = 5,
+        BookingNo = "TH1126-13334779",
+        CustomerName = "Deepak Mohanan",
+        CustomerPhone = "+91 98765-43210",
+        TripType = "One Way Drop",
+        PickupDateTime = new DateTime(2026, 11, 15, 7, 0, 0),
+        PickupLocation = "Kochi, Kochi, Kerala, India",
+        PickupCity = "Kochi",
+    };
+
+    [Fact]
+    public void BuildPayload_matches_the_campaign_contract_and_default_variable_order()
+    {
+        var payload = BookingConfirmationWhatsAppService.BuildPayload(Config(), Booking(), "919876543210");
+
+        Assert.Equal(Token, (string?)payload["accessToken"]);
+        Assert.Equal(2111737725L, (long?)payload["expire"]);                    // a JSON number, as the gateway expects
+        Assert.Equal(Signature, (string?)payload["authSignature"]);
+        Assert.Equal("camp", (string?)payload["campaignName"]);
+        Assert.Equal("trip_booking", (string?)payload["templateName"]);
+        Assert.Equal("919876543210", (string?)payload["recipient"]);              // country code already included
+        Assert.Equal("0", (string?)payload["scheduleTime"]);
+        Assert.Equal("null", (string?)payload["webHookId"]);
+        Assert.Equal("", (string?)payload["countryCode"]);
+
+        var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
+        Assert.Equal(["Deepak Mohanan", "TH1126-13334779", "1", "15/11/2026", "07:00", "oneway", "kochi"], variables);
+    }
+
+    [Fact]
+    public void BuildPayload_honours_a_configured_variable_order_and_hours()
+    {
+        var order = new[] { "customer_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location", "hour" };
+        var booking = Booking();
+        booking.PickupDateTime = new DateTime(2026, 1, 5, 18, 30, 0);
+        var payload = BookingConfirmationWhatsAppService.BuildPayload(Config(order: order, hours: "2"), booking, "919876543210");
+
+        var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
+        Assert.Equal(["Deepak Mohanan", "oneway", "TH1126-13334779", "18:30", "05/01/2026", "kochi", "2"], variables);
+    }
+
+    [Fact]
+    public void BuildPayload_rejects_an_unknown_variable_name()
+    {
+        var config = Config(order: ["customer_name", "nope"]);
+        Assert.Throws<InvalidOperationException>(() => BookingConfirmationWhatsAppService.BuildPayload(config, Booking(), "1"));
+    }
+
+    [Fact]
+    public async Task SendBookingConfirmedAsync_posts_json_to_the_configured_url()
+    {
+        var handler = new FakeHandler();
+        var logger = new ListLogger();
+
+        var sent = await Create(handler, Config(), logger).SendBookingConfirmedAsync(Booking());
+
+        Assert.True(sent);
+        Assert.Equal(1, handler.Calls);
+        Assert.Equal(HttpMethod.Post, handler.LastMethod);
+        Assert.Equal("https://chatico.test/api/whatsapp/123/v1.0/send-campaign", handler.LastUri!.ToString());
+        Assert.Equal("application/json", handler.LastContentType);
+        var sentBody = JsonNode.Parse(handler.LastBody)!;
+        Assert.Equal("919876543210", (string?)sentBody["recipient"]);
+        Assert.Equal(7, sentBody["components"]!["body"]!["variables"]!.AsArray().Count);
+        AssertNoSecretsLogged(logger);
+    }
+
+    [Fact]
+    public async Task SendBookingConfirmedAsync_logs_gateway_errors_without_secrets_and_returns_false()
+    {
+        var handler = new FakeHandler { Status = HttpStatusCode.Unauthorized, Body = $"bad {Token} {Signature}" };
+        var logger = new ListLogger();
+
+        Assert.False(await Create(handler, Config(), logger).SendBookingConfirmedAsync(Booking()));
+        Assert.Contains(logger.Messages, m => m.Level == LogLevel.Error && m.Text.Contains("HTTP 401"));
+        AssertNoSecretsLogged(logger);
+    }
+
+    [Fact]
+    public async Task SendBookingConfirmedAsync_swallows_transport_failures()
+    {
+        var handler = new FakeHandler { Throw = new HttpRequestException("No such host is known.") };
+        var logger = new ListLogger();
+
+        Assert.False(await Create(handler, Config(), logger).SendBookingConfirmedAsync(Booking()));
+        Assert.Contains(logger.Messages, m => m.Level == LogLevel.Error && m.Text.Contains("HttpRequestException"));
+        AssertNoSecretsLogged(logger);
+    }
+
+    [Fact]
+    public async Task SendBookingConfirmedAsync_does_not_throw_on_a_bad_variable_order()
+    {
+        var handler = new FakeHandler();
+        Assert.False(await Create(handler, Config(order: ["bogus"]), new ListLogger()).SendBookingConfirmedAsync(Booking()));
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, Token)]   // disabled
+    [InlineData(true, "")]       // credentials missing (placeholder appsettings)
+    public async Task SendBookingConfirmedAsync_skips_when_disabled_or_unconfigured(bool enabled, string token)
+    {
+        var handler = new FakeHandler();
+        Assert.False(await Create(handler, Config(enabled, token), new ListLogger()).SendBookingConfirmedAsync(Booking()));
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(" + ", true)]
+    [InlineData("+919876543210", false)]   // no pickup time
+    public async Task SendBookingConfirmedAsync_skips_when_data_is_missing(string? phone, bool phoneProblem)
+    {
+        var booking = Booking();
+        booking.CustomerPhone = phone;
+        if (!phoneProblem) booking.PickupDateTime = null;
+        var handler = new FakeHandler();
+
+        Assert.False(await Create(handler, Config(), new ListLogger()).SendBookingConfirmedAsync(booking));
+        Assert.Equal(0, handler.Calls);
+    }
+
+    // ------------------------------------------------------------ helpers
+    private static BookingConfirmationWhatsAppService Create(FakeHandler handler, IConfiguration configuration, ListLogger logger) =>
+        new(new HttpClient(handler), configuration, logger);
+
+    private static void AssertNoSecretsLogged(ListLogger logger)
+    {
+        foreach (var (_, text) in logger.Messages)
+        {
+            Assert.DoesNotContain(Token, text);
+            Assert.DoesNotContain(Signature, text);
+            Assert.DoesNotContain("chatico.test", text);
+            Assert.DoesNotContain("9876543210", text);
+        }
+    }
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        public int Calls; public Uri? LastUri; public HttpMethod? LastMethod; public string LastBody = "", LastContentType = "";
+        public HttpStatusCode Status = HttpStatusCode.OK; public string Body = "{\"status\":\"success\"}"; public Exception? Throw;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++; LastUri = request.RequestUri; LastMethod = request.Method;
+            LastContentType = request.Content?.Headers.ContentType?.MediaType ?? "";
+            LastBody = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (Throw is not null) throw Throw;
+            return new HttpResponseMessage(Status) { Content = new StringContent(Body) };
+        }
+    }
+
+    private sealed class ListLogger : ILogger<BookingConfirmationWhatsAppService>
+    {
+        public List<(LogLevel Level, string Text)> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add((logLevel, formatter(state, exception) + (exception is null ? "" : " " + exception)));
+    }
+}
