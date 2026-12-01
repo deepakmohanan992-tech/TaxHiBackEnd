@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>taxhi-api-0b6c4f7e-2f1d-4a59-9c1e-6d3a8f5b2e41</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

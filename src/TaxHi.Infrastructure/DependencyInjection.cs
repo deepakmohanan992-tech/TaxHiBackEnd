@@ -47,7 +47,8 @@ public static class DependencyInjection
         services.AddScoped<IYardDistanceService, YardDistanceService>();
         services.AddScoped<ITripContextService, TripContextService>();
         services.AddScoped<IBookingRouteRepository, BookingRouteRepository>();
-        services.AddSingleton<IOtpNotifier, NullOtpNotifier>();
+        // OTP SMS via Chatico (reads the ChaticoSms section of appsettings.json). Default HttpClient logging is removed so the request URL (which carries the credentials) is never logged.
+        services.AddHttpClient<IOtpNotifier, ChaticoOtpNotifier>().RemoveAllLoggers();
         // Centralized API audit: the middleware only enqueues; a background writer persists (see database/ApiTransactionAudit.sql).
         services.AddSingleton<ApiAuditQueue>();
         services.AddSingleton<IApiAuditQueue>(sp => sp.GetRequiredService<ApiAuditQueue>());
