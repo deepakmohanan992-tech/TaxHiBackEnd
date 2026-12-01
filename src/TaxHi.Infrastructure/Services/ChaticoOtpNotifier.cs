@@ -17,6 +17,8 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
 {
     public const string Section = "ChaticoSms";
     private const string OtpPlaceholder = "{#num#}";
+    private const string CancellationOtpPlaceholder = "{#otp#}";
+    private const string CancellationPrefix = "Cancellation";
     private const int MaxLoggedBodyLength = 300;
 
     private readonly HttpClient _client;
@@ -31,6 +33,21 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
         _client.Timeout = ApiSettings.HttpTimeout(configuration, Section);
     }
 
+    /// <summary>Booking cancellation OTPs (registered and guest) use their own DLT template; login and any other purpose keep the login template.</summary>
+    public static bool IsCancellationPurpose(string? purpose) =>
+        purpose is { Length: > 0 } && purpose.Contains("Cancellation", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// One setting. For the cancellation profile "Cancellation{key}" is read first; credentials and shared gateway values fall back to the login
+    /// ones when it is empty, but the template id and message never do (a login template must not be used for a cancellation SMS).
+    /// </summary>
+    private static string Setting(IConfiguration configuration, string key, bool cancellation)
+    {
+        if (!cancellation) return Setting(configuration, key);
+        var own = Setting(configuration, CancellationPrefix + key);
+        return own.Length > 0 || key is "TemplateId" or "MessageTemplate" ? own : Setting(configuration, key);
+    }
+
     private static string Setting(IConfiguration configuration, string key) =>
         (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
 
@@ -38,15 +55,16 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
     {
         var recipient = MobileNumberHelper.ToSmsRecipient(mobileNumber);
         var masked = MobileNumberHelper.MaskMobile(recipient);
+        var cancellation = IsCancellationPurpose(purpose);
 
         if (!_configuration.GetValue($"{Section}:Enabled", true))
         {
             _logger.LogWarning("Chatico SMS is disabled; the {Purpose} OTP for {Mobile} was not sent by SMS.", purpose, masked);
             return;
         }
-        if (new[] { "AccessToken", "Expire", "AuthSignature", "BaseUrl" }.Any(key => Setting(_configuration, key).Length == 0))
+        if (new[] { "AccessToken", "Expire", "AuthSignature", "BaseUrl", "TemplateId", "MessageTemplate" }.Any(key => Setting(_configuration, key, cancellation).Length == 0))
         {
-            _logger.LogWarning("Chatico SMS is not configured (ChaticoSms:AccessToken, Expire, AuthSignature, BaseUrl); the {Purpose} OTP for {Mobile} was not sent by SMS.", purpose, masked);
+            _logger.LogWarning("Chatico SMS is not configured (ChaticoSms:AccessToken, Expire, AuthSignature, BaseUrl, TemplateId, MessageTemplate, with a Cancellation prefix for cancellation OTPs); the {Purpose} OTP for {Mobile} was not sent by SMS.", purpose, masked);
             return;
         }
         if (recipient.Length == 0)
@@ -57,7 +75,7 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
 
         try
         {
-            using var response = await _client.GetAsync(BuildRequestUri(_configuration, recipient, otp), cancellationToken);
+            using var response = await _client.GetAsync(BuildRequestUri(_configuration, recipient, otp, cancellation), cancellationToken);
             if (response.IsSuccessStatusCode)
             {
                 _logger.LogInformation("Chatico SMS accepted the {Purpose} OTP for {Mobile} (HTTP {StatusCode}).", purpose, masked, (int)response.StatusCode);
@@ -66,7 +84,12 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             _logger.LogError("Chatico SMS rejected the {Purpose} OTP for {Mobile}: HTTP {StatusCode}, response {Body}.",
-                purpose, masked, (int)response.StatusCode, Sanitize(body, otp));
+                purpose, masked, (int)response.StatusCode, Sanitize(body, otp, cancellation));
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError("Chatico SMS gateway timed out for the {Purpose} OTP to {Mobile}: {ErrorType}: {ErrorMessage}",
+                purpose, masked, ex.GetType().Name, Sanitize(ex.Message, otp, cancellation));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -76,28 +99,29 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
         {
             // Only the type and message: HttpRequestException / timeout messages do not include the query string.
             _logger.LogError("Chatico SMS call failed for the {Purpose} OTP to {Mobile}: {ErrorType}: {ErrorMessage}",
-                purpose, masked, ex.GetType().Name, Sanitize(ex.Message, otp));
+                purpose, masked, ex.GetType().Name, Sanitize(ex.Message, otp, cancellation));
         }
     }
 
-    /// <summary>Builds the send-sms GET URL from the ChaticoSms settings. Every query value is URL-encoded; {#num#} in the template becomes the OTP.</summary>
-    public static Uri BuildRequestUri(IConfiguration configuration, string recipient, string otp)
+    /// <summary>Builds the send-sms GET URL from the ChaticoSms settings. Every query value is URL-encoded; {#num#} (login) or {#otp#} (cancellation) in the template becomes the OTP.</summary>
+    public static Uri BuildRequestUri(IConfiguration configuration, string recipient, string otp, bool cancellation = false)
     {
-        var message = Setting(configuration, "MessageTemplate").Replace(OtpPlaceholder, otp, StringComparison.Ordinal);
+        var message = Setting(configuration, "MessageTemplate", cancellation)
+            .Replace(OtpPlaceholder, otp, StringComparison.Ordinal).Replace(CancellationOtpPlaceholder, otp, StringComparison.Ordinal);
         var query = new (string Key, string Value)[]
         {
-            ("accessToken", Setting(configuration, "AccessToken")),
-            ("expire", Setting(configuration, "Expire")),
-            ("authSignature", Setting(configuration, "AuthSignature")),
-            ("route", Setting(configuration, "Route")),
-            ("smsHeader", Setting(configuration, "SmsHeader")),
+            ("accessToken", Setting(configuration, "AccessToken", cancellation)),
+            ("expire", Setting(configuration, "Expire", cancellation)),
+            ("authSignature", Setting(configuration, "AuthSignature", cancellation)),
+            ("route", Setting(configuration, "Route", cancellation)),
+            ("smsHeader", Setting(configuration, "SmsHeader", cancellation)),
             ("messageContent", message),
             ("recipients", recipient),
-            ("contentType", Setting(configuration, "ContentType")),
-            ("entityId", Setting(configuration, "EntityId")),
-            ("templateId", Setting(configuration, "TemplateId")),
-            ("removeDuplicateNumbers", Setting(configuration, "RemoveDuplicateNumbers")),
-            ("flashSMS", Setting(configuration, "FlashSms")),
+            ("contentType", Setting(configuration, "ContentType", cancellation)),
+            ("entityId", Setting(configuration, "EntityId", cancellation)),
+            ("templateId", Setting(configuration, "TemplateId", cancellation)),
+            ("removeDuplicateNumbers", Setting(configuration, "RemoveDuplicateNumbers", cancellation)),
+            ("flashSMS", Setting(configuration, "FlashSms", cancellation)),
         };
 
         var baseUrl = Setting(configuration, "BaseUrl");
@@ -111,10 +135,10 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
         return new Uri(builder.ToString(), UriKind.Absolute);
     }
 
-    private string Sanitize(string? text, string otp)
+    private string Sanitize(string? text, string otp, bool cancellation)
     {
         var value = text ?? string.Empty;
-        foreach (var secret in new[] { Setting(_configuration, "AccessToken"), Setting(_configuration, "AuthSignature"), otp })
+        foreach (var secret in new[] { Setting(_configuration, "AccessToken", cancellation), Setting(_configuration, "AuthSignature", cancellation), otp })
             if (!string.IsNullOrWhiteSpace(secret))
                 value = value.Replace(secret.Trim(), "***", StringComparison.Ordinal);
         return value.Length > MaxLoggedBodyLength ? value[..MaxLoggedBodyLength] + "..." : value;

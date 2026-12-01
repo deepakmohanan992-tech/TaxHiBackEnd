@@ -20,6 +20,7 @@ namespace TaxHi.Infrastructure.Services;
 public sealed class BookingConfirmationEmailService(
     IBookingEmailRepository repository,
     IBookingInvoiceService invoiceService,
+    IBookingConfirmationSmsService smsService,
     IConfiguration configuration,
     ILogger<BookingConfirmationEmailService> logger) : IBookingConfirmationEmailService
 {
@@ -105,7 +106,8 @@ public sealed class BookingConfirmationEmailService(
 
         await Task.WhenAll(
             SendOnceAsync(details, "customer", SendCustomerAsync, cancellationToken),
-            SendOnceAsync(details, "vendor", SendVendorAsync, cancellationToken));
+            SendOnceAsync(details, "vendor", SendVendorAsync, cancellationToken),
+            SendSmsOnceAsync(details, cancellationToken));
     }
 
     /// <summary>
@@ -141,6 +143,35 @@ public sealed class BookingConfirmationEmailService(
     }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> ClaimedSends = new();
+
+    /// <summary>
+    /// The "booking confirmed" SMS. This method only runs from SendBookingConfirmationAsync, i.e. after the payment moved the booking to Confirmed
+    /// (never for draft, failed, cancelled or already-processed bookings). Same once-per-booking claim as the emails; a failed or skipped
+    /// send releases it. It never throws, so it cannot affect the emails or the booking.
+    /// </summary>
+    private async Task SendSmsOnceAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
+    {
+        var key = $"{d.BookingId}:sms";
+        if (!ClaimedSends.TryAdd(key, 0))
+        {
+            logger.LogInformation("The confirmation SMS for booking {BookingNo} is already sent or in progress; skipping.", d.BookingNo);
+            return;
+        }
+
+        var sent = false;
+        try
+        {
+            sent = await smsService.SendBookingConfirmedAsync(d, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Booking confirmation SMS step failed for booking {BookingId}.", d.BookingId);
+        }
+        finally
+        {
+            if (!sent) ClaimedSends.TryRemove(key, out _);
+        }
+    }
 
     private async Task<string> SendCustomerAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
     {

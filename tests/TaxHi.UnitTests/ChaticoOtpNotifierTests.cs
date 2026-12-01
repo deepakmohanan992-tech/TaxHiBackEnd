@@ -152,6 +152,77 @@ public class ChaticoOtpNotifierTests
         Assert.Equal(0, handler.Calls);
     }
 
+    // ------------------------------------------------------------ cancellation template
+    private static IConfiguration WithCancellation(bool ownCredentials = true)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["ChaticoSms:CancellationTemplateId"] = "1777179611275003184",
+            ["ChaticoSms:CancellationMessageTemplate"] = "Your TaxHi - Aykyam cancellation OTP is {#otp#}. Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/",
+        };
+        if (ownCredentials)
+        {
+            values["ChaticoSms:CancellationExpire"] = "2111737166";
+            values["ChaticoSms:CancellationAuthSignature"] = "cancel_signature_xyz";
+        }
+        return new ConfigurationBuilder().AddConfiguration(Options()).AddInMemoryCollection(values).Build();
+    }
+
+    [Theory]
+    [InlineData("BookingCancellation:42", true)]
+    [InlineData("GuestCancellation:T1126-1", true)]
+    [InlineData("Login", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsCancellationPurpose_only_matches_cancellation_otps(string? purpose, bool expected) =>
+        Assert.Equal(expected, ChaticoOtpNotifier.IsCancellationPurpose(purpose));
+
+    [Fact]
+    public void BuildRequestUri_for_cancellation_uses_its_template_ids_and_credentials()
+    {
+        var query = ParseQuery(ChaticoOtpNotifier.BuildRequestUri(WithCancellation(), "919876543210", "482913", cancellation: true));
+
+        Assert.Equal("Your TaxHi - Aykyam cancellation OTP is 482913. Valid for 5 minutes. Please do not share it with anyone. https://taxhibe.aykyam.net/", query["messageContent"]);
+        Assert.Equal("1777179611275003184", query["templateId"]);
+        Assert.Equal("2111737166", query["expire"]);
+        Assert.Equal("cancel_signature_xyz", query["authSignature"]);
+        Assert.Equal(Token, query["accessToken"]);                       // shared: falls back to the login access token
+        Assert.Equal("1701179560395985141", query["entityId"]);
+        Assert.Equal("AKYMPL", query["smsHeader"]);
+        Assert.Equal("919876543210", query["recipients"]);
+        Assert.Equal(12, query.Count);
+    }
+
+    [Fact]
+    public void BuildRequestUri_for_login_is_unaffected_by_cancellation_settings()
+    {
+        var query = ParseQuery(ChaticoOtpNotifier.BuildRequestUri(WithCancellation(), "919876543210", "482913"));
+        Assert.Equal("1777179601820942130", query["templateId"]);
+        Assert.Equal("1234567890", query["expire"]);
+        Assert.StartsWith("Your TaxHi - Aykyam login OTP is 482913 ", query["messageContent"]);
+    }
+
+    [Theory]
+    [InlineData("BookingCancellation:7", "1777179611275003184")]
+    [InlineData("GuestCancellation:T1-1", "1777179611275003184")]
+    [InlineData("Login", "1777179601820942130")]
+    public async Task SendAsync_picks_the_template_by_purpose(string purpose, string expectedTemplateId)
+    {
+        var handler = new FakeHandler();
+        await Create(handler, WithCancellation(), new ListLogger()).SendAsync("+919876543210", purpose, "123456");
+        Assert.Equal(expectedTemplateId, ParseQuery(handler.LastUri!)["templateId"]);
+    }
+
+    [Fact]
+    public async Task SendAsync_skips_cancellation_sms_without_a_cancellation_template()
+    {
+        var handler = new FakeHandler();
+        var logger = new ListLogger();
+        await Create(handler, Options(), logger).SendAsync("+919876543210", "BookingCancellation:7", "123456");
+        Assert.Equal(0, handler.Calls);   // the login template is never used for a cancellation OTP
+        Assert.Contains(logger.Messages, m => m.Level == LogLevel.Warning);
+    }
+
     // ------------------------------------------------------------ helpers
     private static ChaticoOtpNotifier Create(FakeHandler handler, IConfiguration options, ListLogger logger) =>
         new(new HttpClient(handler), options, logger);
