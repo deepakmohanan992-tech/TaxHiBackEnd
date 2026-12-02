@@ -80,7 +80,7 @@ public sealed class BookingController(IBookingService bookingService, IBookingIn
         [FromQuery] int pageSize = 10,
         CancellationToken cancellationToken = default)
     {
-        var response = await bookingService.GetBookingsAsync(CurrentUserId(), mode, currentPage, pageSize, cancellationToken);
+        var response = await bookingService.GetBookingsAsync(CurrentUserId(), userContext.VendorId, mode, currentPage, pageSize, cancellationToken);
         return StatusCode(response.StatusCode, response);
     }
 }

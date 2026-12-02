@@ -199,6 +199,7 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
 
     public async Task<BookingListResponseDto> GetBookingsAsync(
     int userId,
+    int? vendorId,
     string mode,
     int currentPage,
     int pageSize,
@@ -206,6 +207,7 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
     {
         var parameters = new DynamicParameters();
         parameters.Add("UserId", userId, DbType.Int32);
+        parameters.Add("VendorId", vendorId, DbType.Int32);
         parameters.Add("Mode", mode, DbType.AnsiString, size: 20);
         parameters.Add("CurrentPage", currentPage, DbType.Int32);
         parameters.Add("PageSize", pageSize, DbType.Int32);

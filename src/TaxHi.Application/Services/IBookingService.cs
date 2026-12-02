@@ -12,6 +12,7 @@ public interface IBookingService
     /// <summary>Bookings of the signed-in user for one tab (Upcoming / Current / History), with pagination and tab counts.</summary>
     Task<CommonResponse<BookingListResponseDto>> GetBookingsAsync(
         int userId,
+        int? vendorId,
         string? mode,
         int currentPage,
         int pageSize,

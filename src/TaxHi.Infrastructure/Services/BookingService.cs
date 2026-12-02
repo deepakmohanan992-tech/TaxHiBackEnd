@@ -101,6 +101,7 @@ public sealed partial class BookingService(
 
     public async Task<CommonResponse<BookingListResponseDto>> GetBookingsAsync(
         int userId,
+        int? vendorId,
         string? mode,
         int currentPage,
         int pageSize,
@@ -119,7 +120,7 @@ public sealed partial class BookingService(
 
         try
         {
-            var bookings = await repository.GetBookingsAsync(userId, normalizedMode, currentPage, pageSize, cancellationToken);
+            var bookings = await repository.GetBookingsAsync(userId, vendorId, normalizedMode, currentPage, pageSize, cancellationToken);
             return ResponseFactory.Success(bookings, bookings.TotalRecords == 0
                 ? $"No {normalizedMode.ToLowerInvariant()} bookings found."
                 : $"{normalizedMode} bookings retrieved successfully.");

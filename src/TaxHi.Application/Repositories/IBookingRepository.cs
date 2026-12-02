@@ -18,6 +18,7 @@ public interface IBookingRepository
 
     Task<BookingListResponseDto> GetBookingsAsync(
         int userId,
+        int? vendorId,
         string mode,
         int currentPage,
         int pageSize,
