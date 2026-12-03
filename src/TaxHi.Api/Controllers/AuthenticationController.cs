@@ -22,11 +22,8 @@ public sealed class AuthenticationController(IAuthenticationService authenticati
 
     [AllowAnonymous]
     [HttpPost("verifyOTP")]
-    public Task<ActionResult<CommonResponse<TokenResponseDto>>> VerifyOtp([FromBody] VerifyOtpRequest request, CancellationToken cancellationToken)
-    {
-        request.VendorId ??= userContext.VendorId; // body value wins, otherwise the vendorId header
-        return Execute(authenticationService.VerifyOtpAsync(request, cancellationToken));
-    }
+    public Task<ActionResult<CommonResponse<TokenResponseDto>>> VerifyOtp([FromBody] VerifyOtpRequest request, CancellationToken cancellationToken) =>
+        Execute(authenticationService.VerifyOtpAsync(request, userContext.VendorId, cancellationToken)); // vendor comes from the request context, never the payload
 
     [AllowAnonymous]
     [HttpPost("refreshToken")]

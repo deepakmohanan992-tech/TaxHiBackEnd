@@ -11,4 +11,7 @@ public interface ILookupRepository
     Task<IReadOnlyList<SelectedItems>> GetSeatingCapacityAsync(
         int? vendorId = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>The vendor from dbo.TransportVendorMaster, or null when no vendor has this id.</summary>
+    Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default);
 }

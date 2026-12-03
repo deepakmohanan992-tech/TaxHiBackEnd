@@ -49,6 +49,17 @@ public sealed class LookupRepository(IDbConnection connection) : ILookupReposito
             .ToList();
     }
 
+    public async Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default)
+    {
+        var command = new CommandDefinition(
+            commandText: "USP_GetVendorName",
+            parameters: VendorParameters(vendorId),
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<VendorDetails>(command);
+    }
+
     // @VendorId is sent only when the request carries one, so calls without a vendor
     // reach the stored procedure exactly as they did before the parameter existed.
     private static DynamicParameters? VendorParameters(int? vendorId)

@@ -26,6 +26,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<ILookupRepository, LookupRepository>();
+        services.AddScoped<IVendorService, VendorService>();
         services.AddScoped<ISearchRepository, SearchRepository>();
         services.AddScoped<IAirportTerminalService, AirportTerminalService>();
         services.AddScoped<IAuthenticationRepository, AuthenticationRepository>();

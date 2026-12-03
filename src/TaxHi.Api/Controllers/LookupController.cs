@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TaxHi.Application.Enums;
 using TaxHi.Application.Models;
@@ -10,8 +11,17 @@ namespace TaxHi.Api.Controllers;
 
 [ApiController]
 [Route("api/lookup")]
-public sealed class LookupController(ILookupRepository lookupRepository, IUserContext userContext) : ControllerBase
+public sealed class LookupController(ILookupRepository lookupRepository, IUserContext userContext, IVendorService vendorService) : ControllerBase
 {
+    /// <summary>Vendor name for the current request's vendor (the vendorId from the user context, not a parameter).</summary>
+    [AllowAnonymous]
+    [HttpGet("vendorName")]
+    public async Task<ActionResult<CommonResponse<VendorDetails>>> GetVendorName(CancellationToken cancellationToken)
+    {
+        var response = await vendorService.GetVendorNameAsync(userContext.VendorId, cancellationToken);
+        return StatusCode(response.StatusCode, response);
+    }
+
     [HttpGet("vehicleTypes")]
     public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetVehicleTypes(
         CancellationToken cancellationToken)

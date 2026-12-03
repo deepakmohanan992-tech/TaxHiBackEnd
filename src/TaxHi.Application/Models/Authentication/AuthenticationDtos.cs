@@ -11,8 +11,6 @@ public sealed class VerifyOtpRequest
     public string MobileNumber { get; set; } = string.Empty;
     public string Otp { get; set; } = string.Empty;
     public string Purpose { get; set; } = "Login";
-    /// <summary>Optional vendor the user is signing in through. When omitted the controller falls back to the vendorId header.</summary>
-    public int? VendorId { get; set; }
 }
 
 public sealed class RefreshTokenRequest

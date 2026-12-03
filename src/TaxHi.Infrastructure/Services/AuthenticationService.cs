@@ -48,7 +48,7 @@ public sealed class AuthenticationService(
     // (UPDLOCK), so this only turns a double-submit into a clear response instead of a confusing "no active OTP" result.
     private static readonly ConcurrentDictionary<string, byte> VerificationsInProgress = new();
 
-    public async Task<CommonResponse<TokenResponseDto>> VerifyOtpAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default)
+    public async Task<CommonResponse<TokenResponseDto>> VerifyOtpAsync(VerifyOtpRequest request, int? vendorId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Otp))
             return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status400BadRequest, "Please enter the OTP.", "OTP_REQUIRED");
@@ -71,7 +71,7 @@ public sealed class AuthenticationService(
             if (!verification.Success)
                 return VerificationFailure(verification.FailureCode);
 
-            var user = await repository.RegisterOrGetUserAsync(mobile, request.VendorId is > 0 ? request.VendorId : null, cancellationToken);
+            var user = await repository.RegisterOrGetUserAsync(mobile, vendorId is > 0 ? vendorId : null, cancellationToken);
             return ResponseFactory.Success(await IssueTokensAsync(user, cancellationToken), "Authentication successful.");
         }
         finally
