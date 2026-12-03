@@ -62,7 +62,7 @@ public class BookingConfirmationWhatsAppServiceTests
         Assert.Equal("", (string?)payload["countryCode"]);
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
-        Assert.Equal(["Deepak Mohanan", "Aykyam", "One Way Drop", "#TH1126-13334779", "7:00 AM", "15 Nov 2026", "Kochi, Kochi, Kerala, India"], variables);
+        Assert.Equal(["Deepak Mohanan", "Aykyam", "One Way Drop", "#TH1126-13334779", "7:00 AM", "15 Nov 2026, from Kochi, Kochi, Kerala, India", "1"], variables);
     }
 
     [Fact]

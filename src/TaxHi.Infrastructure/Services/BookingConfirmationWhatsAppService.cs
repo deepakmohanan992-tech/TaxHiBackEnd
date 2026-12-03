@@ -21,7 +21,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
 
     /// <summary>Positional order of the template's body variables ({{1}}, {{2}}, ...), unless ChaticoWhatsApp:BodyVariableOrder overrides it.</summary>
     public static readonly string[] DefaultVariableOrder =
-        ["customer_name", "vendor_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location"];
+        ["customer_name", "vendor_name", "trip_type", "booking_id", "pickup_time", "pickup_date_location", "hour"];
 
     private readonly HttpClient _client;
     private readonly IConfiguration _configuration;
@@ -96,6 +96,13 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
             ["booking_id"] = (configuration[$"{Section}:BookingIdPrefix"] ?? "#") + (d.BookingNo ?? string.Empty).Trim(),
             ["hour"] = hours.ToString(CultureInfo.InvariantCulture),
             ["pickup_date"] = pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "",
+            // "10:30 AM, 11 Dec 2026" in one slot, for templates that read "scheduled for {{5}}".
+            ["pickup_datetime"] = pickup is null ? "" : $"{pickup.Value.ToString("h:mm tt", CultureInfo.InvariantCulture)}, {pickup.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}",
+            // The number with its unit ("1 hour", "2 hours"), for templates that read "{{6}} before your scheduled pickup time".
+            ["driver_dispatch_time"] = hours == 1 ? "1 hour" : $"{hours.ToString(CultureInfo.InvariantCulture)} hours",
+            // The live template has no pickup-location slot, so the location rides in the date slot: "2 Jan 2027, from <location>".
+            // WhatsApp rejects newlines/tabs in a variable, so whitespace is collapsed.
+            ["pickup_date_location"] = $"{pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}, from {System.Text.RegularExpressions.Regex.Replace(Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")), @"\s+", " ")}",
             ["pickup_time"] = pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? "",
             ["trip_type"] = Or(d.TripType, "Cab"),
             ["pickup_location"] = Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")),
