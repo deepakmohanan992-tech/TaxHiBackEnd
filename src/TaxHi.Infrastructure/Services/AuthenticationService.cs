@@ -125,7 +125,7 @@ public sealed class AuthenticationService(
         return ResponseFactory.Success(user, "User details retrieved successfully.");
     }
 
-    public async Task<CommonResponse<UserInfoDto>> UpdateAccountSettingsAsync(long? authenticatedUserId, UpdateAccountSettingsRequest request, CancellationToken cancellationToken = default)
+    public async Task<CommonResponse<UserInfoDto>> UpdateAccountSettingsAsync(long? authenticatedUserId, UpdateAccountSettingsRequest request, int? vendorId, CancellationToken cancellationToken = default)
     {
         var name = request.Name?.Trim();
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
@@ -141,7 +141,7 @@ public sealed class AuthenticationService(
         if (await repository.GetUserByIdAsync(request.Id, cancellationToken) is null)
             return ResponseFactory.Failure<UserInfoDto>(StatusCodes.Status404NotFound, "User was not found.", "USER_NOT_FOUND");
 
-        var user = await repository.UpdateUserAsync(request.Id, MobileNumberHelper.NormalizeMobile(request.PhoneNumber), name, email, request.VendorId, cancellationToken);
+        var user = await repository.UpdateUserAsync(request.Id, MobileNumberHelper.NormalizeMobile(request.PhoneNumber), name, email, vendorId, cancellationToken);
         if (user is null)
             return ResponseFactory.Failure<UserInfoDto>(StatusCodes.Status409Conflict, "The phone number is already in use by another account.", "PHONE_NUMBER_IN_USE");
 

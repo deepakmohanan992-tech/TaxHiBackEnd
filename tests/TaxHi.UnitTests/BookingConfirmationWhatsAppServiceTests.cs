@@ -39,6 +39,7 @@ public class BookingConfirmationWhatsAppServiceTests
         BookingNo = "TH1126-13334779",
         CustomerName = "Deepak Mohanan",
         CustomerPhone = "+91 98765-43210",
+        VendorName = "Aykyam",
         TripType = "One Way Drop",
         PickupDateTime = new DateTime(2026, 11, 15, 7, 0, 0),
         PickupLocation = "Kochi, Kochi, Kerala, India",
@@ -61,19 +62,31 @@ public class BookingConfirmationWhatsAppServiceTests
         Assert.Equal("", (string?)payload["countryCode"]);
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
-        Assert.Equal(["Deepak Mohanan", "One Way Drop", "#TH1126-13334779", "7:00 AM", "15 Nov 2026", "Kochi, Kochi, Kerala, India", "1"], variables);
+        Assert.Equal(["Deepak Mohanan", "Aykyam", "One Way Drop", "#TH1126-13334779", "7:00 AM", "15 Nov 2026", "Kochi, Kochi, Kerala, India"], variables);
     }
 
     [Fact]
     public void BuildPayload_honours_a_configured_variable_order_and_hours()
     {
-        var order = new[] { "customer_name", "booking_id", "hour", "pickup_date", "pickup_time", "trip_type", "pickup_location" };
+        var order = new[] { "customer_name", "vendor_name", "booking_id", "hour", "pickup_date", "pickup_time", "trip_type", "pickup_location" };
         var booking = Booking();
         booking.PickupDateTime = new DateTime(2026, 1, 5, 18, 30, 0);
         var payload = BookingConfirmationWhatsAppService.BuildPayload(Config(order: order, hours: "2"), booking, "919876543210");
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
-        Assert.Equal(["Deepak Mohanan", "#TH1126-13334779", "2", "5 Jan 2026", "6:30 PM", "One Way Drop", "Kochi, Kochi, Kerala, India"], variables);
+        Assert.Equal(["Deepak Mohanan", "Aykyam", "#TH1126-13334779", "2", "5 Jan 2026", "6:30 PM", "One Way Drop", "Kochi, Kochi, Kerala, India"], variables);
+    }
+
+    [Fact]
+    public void BuildPayload_uses_TaxHi_when_vendor_name_is_missing()
+    {
+        var booking = Booking();
+        booking.VendorName = " ";
+
+        var payload = BookingConfirmationWhatsAppService.BuildPayload(Config(), booking, "919876543210");
+
+        var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
+        Assert.Equal("TaxHi", variables[1]);
     }
 
     [Fact]
@@ -99,6 +112,19 @@ public class BookingConfirmationWhatsAppServiceTests
         var sentBody = JsonNode.Parse(handler.LastBody)!;
         Assert.Equal("919876543210", (string?)sentBody["recipient"]);
         Assert.Equal(7, sentBody["components"]!["body"]!["variables"]!.AsArray().Count);
+        AssertNoSecretsLogged(logger);
+    }
+
+    [Fact]
+    public async Task SendBookingConfirmedAsync_accepts_the_gateway_template_variable_contract()
+    {
+        var handler = new FakeHandler { RequiredBodyVariableCount = 7 };
+        var logger = new ListLogger();
+
+        var sent = await Create(handler, Config(), logger).SendBookingConfirmedAsync(Booking());
+
+        Assert.True(sent);
+        Assert.Equal(7, JsonNode.Parse(handler.LastBody)!["components"]!["body"]!["variables"]!.AsArray().Count);
         AssertNoSecretsLogged(logger);
     }
 
@@ -176,6 +202,7 @@ public class BookingConfirmationWhatsAppServiceTests
     {
         public int Calls; public Uri? LastUri; public HttpMethod? LastMethod; public string LastBody = "", LastContentType = "";
         public HttpStatusCode Status = HttpStatusCode.OK; public string Body = "{\"status\":\"success\"}"; public Exception? Throw;
+        public int? RequiredBodyVariableCount;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -183,6 +210,15 @@ public class BookingConfirmationWhatsAppServiceTests
             LastContentType = request.Content?.Headers.ContentType?.MediaType ?? "";
             LastBody = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             if (Throw is not null) throw Throw;
+            if (RequiredBodyVariableCount is int requiredCount)
+            {
+                var variables = JsonNode.Parse(LastBody)!["components"]!["body"]!["variables"]!.AsArray();
+                if (variables.Count != requiredCount)
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    {
+                        Content = new StringContent("{\"status\":\"failed\",\"message\":\"Extra key(s): body.variables7\"}")
+                    };
+            }
             return new HttpResponseMessage(Status) { Content = new StringContent(Body) };
         }
     }

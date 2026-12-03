@@ -21,7 +21,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
 
     /// <summary>Positional order of the template's body variables ({{1}}, {{2}}, ...), unless ChaticoWhatsApp:BodyVariableOrder overrides it.</summary>
     public static readonly string[] DefaultVariableOrder =
-        ["customer_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location", "hour"];
+        ["customer_name", "vendor_name", "trip_type", "booking_id", "pickup_time", "pickup_date", "pickup_location"];
 
     private readonly HttpClient _client;
     private readonly IConfiguration _configuration;
@@ -92,6 +92,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["customer_name"] = Or(d.CustomerName, "Customer"),
+            ["vendor_name"] = Or(d.VendorName, "TaxHi"),
             ["booking_id"] = (configuration[$"{Section}:BookingIdPrefix"] ?? "#") + (d.BookingNo ?? string.Empty).Trim(),
             ["hour"] = hours.ToString(CultureInfo.InvariantCulture),
             ["pickup_date"] = pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "",
