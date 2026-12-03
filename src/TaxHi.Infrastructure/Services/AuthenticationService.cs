@@ -71,7 +71,7 @@ public sealed class AuthenticationService(
             if (!verification.Success)
                 return VerificationFailure(verification.FailureCode);
 
-            var user = await repository.RegisterOrGetUserAsync(mobile, cancellationToken);
+            var user = await repository.RegisterOrGetUserAsync(mobile, request.VendorId is > 0 ? request.VendorId : null, cancellationToken);
             return ResponseFactory.Success(await IssueTokensAsync(user, cancellationToken), "Authentication successful.");
         }
         finally
@@ -141,7 +141,7 @@ public sealed class AuthenticationService(
         if (await repository.GetUserByIdAsync(request.Id, cancellationToken) is null)
             return ResponseFactory.Failure<UserInfoDto>(StatusCodes.Status404NotFound, "User was not found.", "USER_NOT_FOUND");
 
-        var user = await repository.UpdateUserAsync(request.Id, MobileNumberHelper.NormalizeMobile(request.PhoneNumber), name, email, cancellationToken);
+        var user = await repository.UpdateUserAsync(request.Id, MobileNumberHelper.NormalizeMobile(request.PhoneNumber), name, email, request.VendorId, cancellationToken);
         if (user is null)
             return ResponseFactory.Failure<UserInfoDto>(StatusCodes.Status409Conflict, "The phone number is already in use by another account.", "PHONE_NUMBER_IN_USE");
 
@@ -161,7 +161,10 @@ public sealed class AuthenticationService(
         await repository.RevokeRefreshTokenAsync(tokenHash, cancellationToken);
         return ResponseFactory.Success(await IssueTokensAsync(new UserInfoDto
         {
-            UserId = user.UserId, MobileNumber = user.MobileNumber, Name = user.Name, Email = user.Email
+            UserId = user.UserId,
+            MobileNumber = user.MobileNumber,
+            Name = user.Name,
+            Email = user.Email
         }, cancellationToken), "Token refreshed successfully.");
     }
 

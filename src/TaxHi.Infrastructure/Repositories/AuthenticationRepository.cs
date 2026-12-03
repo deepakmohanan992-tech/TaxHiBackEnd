@@ -39,21 +39,27 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         return await connection.QuerySingleAsync<OtpVerificationResult>(command);
     }
 
-    public async Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, CancellationToken cancellationToken = default)
+    public async Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, int? vendorId, CancellationToken cancellationToken = default)
     {
+        var parameters = new DynamicParameters();
+        parameters.Add("MobileNumber", mobileNumber);
+        parameters.Add("VendorId", vendorId, DbType.Int32);
         var command = new CommandDefinition(
             "USP_RegisterOrGetUser",
-            new { MobileNumber = mobileNumber },
+            parameters,
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);
         return await connection.QuerySingleAsync<UserInfoDto>(command);
     }
 
-    public async Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, CancellationToken cancellationToken = default)
+    public async Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, int? vendorId, CancellationToken cancellationToken = default)
     {
+        var parameters = new DynamicParameters();
+        parameters.Add("MobileNumber", mobileNumber);
+        parameters.Add("VendorId", vendorId, DbType.Int32);
         var command = new CommandDefinition(
             "USP_RegisterOrGetUser",
-            new { MobileNumber = mobileNumber, UserId = userId, Name = name, Email = email },
+            parameters,
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<UserInfoDto>(command);

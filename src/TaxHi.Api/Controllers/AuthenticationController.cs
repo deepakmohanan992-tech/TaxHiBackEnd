@@ -12,7 +12,7 @@ namespace TaxHi.Api.Controllers;
 
 [ApiController]
 [Route("api/Authentication")]
-public sealed class AuthenticationController(IAuthenticationService authenticationService, IBookingService bookingService) : ControllerBase
+public sealed class AuthenticationController(IAuthenticationService authenticationService, IBookingService bookingService, IUserContext userContext) : ControllerBase
 {
     [AllowAnonymous]
     [EnableRateLimiting("otp")]
@@ -22,8 +22,11 @@ public sealed class AuthenticationController(IAuthenticationService authenticati
 
     [AllowAnonymous]
     [HttpPost("verifyOTP")]
-    public Task<ActionResult<CommonResponse<TokenResponseDto>>> VerifyOtp([FromBody] VerifyOtpRequest request, CancellationToken cancellationToken) =>
-        Execute(authenticationService.VerifyOtpAsync(request, cancellationToken));
+    public Task<ActionResult<CommonResponse<TokenResponseDto>>> VerifyOtp([FromBody] VerifyOtpRequest request, CancellationToken cancellationToken)
+    {
+        request.VendorId ??= userContext.VendorId; // body value wins, otherwise the vendorId header
+        return Execute(authenticationService.VerifyOtpAsync(request, cancellationToken));
+    }
 
     [AllowAnonymous]
     [HttpPost("refreshToken")]
@@ -69,6 +72,7 @@ public sealed class AuthenticationController(IAuthenticationService authenticati
         var subject = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
             ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         var userId = long.TryParse(subject, out var parsedUserId) ? parsedUserId : (long?)null;
+        request.VendorId = userContext.VendorId;
 
         return Execute(authenticationService.UpdateAccountSettingsAsync(userId, request, cancellationToken));
     }

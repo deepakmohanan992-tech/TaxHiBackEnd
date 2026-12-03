@@ -6,8 +6,8 @@ public interface IAuthenticationRepository
 {
     Task<OtpCreateResult> CreateOtpAsync(string mobileNumber, string purpose, string otpHash, DateTime expires, int maxAttempts, int cooldownSeconds, CancellationToken cancellationToken = default);
     Task<OtpVerificationResult> VerifyOtpAsync(string mobileNumber, string purpose, string otpHash, CancellationToken cancellationToken = default);
-    Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, CancellationToken cancellationToken = default);
-    Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, CancellationToken cancellationToken = default);
+    Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, int? vendorId, CancellationToken cancellationToken = default);
+    Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, int? vendorId, CancellationToken cancellationToken = default);
     Task<UserInfoDto?> GetAuthUserDetailsAsync(long? userId, string? mobileNumber, CancellationToken cancellationToken = default);
     Task<UserInfoDto?> GetUserByIdAsync(long userId, CancellationToken cancellationToken = default);
     Task SaveRefreshTokenAsync(long userId, string tokenHash, DateTime expires, CancellationToken cancellationToken = default);

@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Configuration;
+﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using TaxHi.Application.Models.Authentication;
@@ -290,8 +290,8 @@ public class BookingCancellationTests
         public Task<UserInfoDto?> GetUserByIdAsync(long userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<UserInfoDto?>(new UserInfoDto { UserId = userId, MobileNumber = "9876543210" });
 
-        public Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, CancellationToken cancellationToken = default) => throw new NotImplementedException();
-        public Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<UserInfoDto?> GetAuthUserDetailsAsync(long? userId, string? mobileNumber, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task SaveRefreshTokenAsync(long userId, string tokenHash, DateTime expires, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<RefreshTokenRecord?> ValidateRefreshTokenAsync(string tokenHash, CancellationToken cancellationToken = default) => throw new NotImplementedException();
