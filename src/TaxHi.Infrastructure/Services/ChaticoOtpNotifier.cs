@@ -10,7 +10,7 @@ namespace TaxHi.Infrastructure.Services;
 /// <summary>
 /// Sends OTPs by SMS through the Chatico gateway (GET send-sms with every value in the query string).
 /// Settings are read on use from the "ChaticoSms" section of appsettings.json / user-secrets / environment (ChaticoSms__AccessToken, ...).
-/// Failures are logged and swallowed so the OTP endpoints keep their existing status codes and responses.
+/// Failures are logged and never thrown; SendAsync reports them by returning false so callers can answer OTP_SEND_FAILED.
 /// The access token, auth signature and the request URL (which carries them) are never logged.
 /// </summary>
 public sealed class ChaticoOtpNotifier : IOtpNotifier
@@ -51,7 +51,7 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
     private static string Setting(IConfiguration configuration, string key) =>
         (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
 
-    public async Task SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default)
+    public async Task<bool> SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default)
     {
         var recipient = MobileNumberHelper.ToSmsRecipient(mobileNumber);
         var masked = MobileNumberHelper.MaskMobile(recipient);
@@ -60,17 +60,17 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
         if (!_configuration.GetValue($"{Section}:Enabled", true))
         {
             _logger.LogWarning("Chatico SMS is disabled; the {Purpose} OTP for {Mobile} was not sent by SMS.", purpose, masked);
-            return;
+            return true; // SMS is deliberately switched off: nothing was attempted, so nothing failed
         }
         if (new[] { "AccessToken", "Expire", "AuthSignature", "BaseUrl", "TemplateId", "MessageTemplate" }.Any(key => Setting(_configuration, key, cancellation).Length == 0))
         {
             _logger.LogWarning("Chatico SMS is not configured (ChaticoSms:AccessToken, Expire, AuthSignature, BaseUrl, TemplateId, MessageTemplate, with a Cancellation prefix for cancellation OTPs); the {Purpose} OTP for {Mobile} was not sent by SMS.", purpose, masked);
-            return;
+            return false;
         }
         if (recipient.Length == 0)
         {
             _logger.LogWarning("The {Purpose} OTP was not sent by SMS: the mobile number has no digits.", purpose);
-            return;
+            return false;
         }
 
         try
@@ -81,16 +81,18 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
             {
                 _logger.LogInformation("Chatico SMS accepted the {Purpose} OTP for {Mobile} (HTTP {StatusCode}), response {Body}.",
                     purpose, masked, (int)response.StatusCode, Sanitize(body, otp, cancellation));
-                return;
+                return true;
             }
 
             _logger.LogError("Chatico SMS rejected the {Purpose} OTP for {Mobile}: HTTP {StatusCode}, response {Body}.",
                 purpose, masked, (int)response.StatusCode, Sanitize(body, otp, cancellation));
+            return false;
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogError("Chatico SMS gateway timed out for the {Purpose} OTP to {Mobile}: {ErrorType}: {ErrorMessage}",
                 purpose, masked, ex.GetType().Name, Sanitize(ex.Message, otp, cancellation));
+            return false;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -101,6 +103,7 @@ public sealed class ChaticoOtpNotifier : IOtpNotifier
             // Only the type and message: HttpRequestException / timeout messages do not include the query string.
             _logger.LogError("Chatico SMS call failed for the {Purpose} OTP to {Mobile}: {ErrorType}: {ErrorMessage}",
                 purpose, masked, ex.GetType().Name, Sanitize(ex.Message, otp, cancellation));
+            return false;
         }
     }
 

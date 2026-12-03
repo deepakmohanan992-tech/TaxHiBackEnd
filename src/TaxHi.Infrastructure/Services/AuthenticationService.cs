@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.Mail;
 using System.Security.Claims;
@@ -35,22 +36,57 @@ public sealed class AuthenticationService(
         if (!result.Accepted)
             return ResponseFactory.Failure<object>(StatusCodes.Status429TooManyRequests, "OTP resend is temporarily unavailable.", "OTP_RATE_LIMITED", result.RetryAfterSeconds);
 
-        await otpNotifier.SendAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), "Login", otp, cancellationToken);
-        return ResponseFactory.Success<object>(new { Expires = result.Expires }, "OTP sent successfully.");
+        // The OTP record (and its cooldown) is already saved; if the provider refuses the SMS the user must wait out the cooldown before resending.
+        var submitted = await otpNotifier.SendAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), "Login", otp, cancellationToken);
+        if (!submitted)
+            return ResponseFactory.Failure<object>(StatusCodes.Status502BadGateway, "We could not send the OTP right now. Please try again shortly.", "OTP_SEND_FAILED", settings.OtpResendCooldownSeconds);
+
+        return ResponseFactory.Success<object>(new { Expires = result.Expires, ResponseCode = "OTP_SENT_SUCCESS" }, "OTP sent successfully.");
     }
+
+    // Verifications currently running, keyed by mobile number. The stored procedure already serialises attempts per OTP
+    // (UPDLOCK), so this only turns a double-submit into a clear response instead of a confusing "no active OTP" result.
+    private static readonly ConcurrentDictionary<string, byte> VerificationsInProgress = new();
 
     public async Task<CommonResponse<TokenResponseDto>> VerifyOtpAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default)
     {
-        if (!MobileNumberHelper.IsValidMobile(request.MobileNumber) || !string.Equals(request.Purpose?.Trim(), "Login", StringComparison.OrdinalIgnoreCase) || request.Otp.Length != 6 || !request.Otp.All(char.IsDigit))
+        if (string.IsNullOrWhiteSpace(request.Otp))
+            return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status400BadRequest, "Please enter the OTP.", "OTP_REQUIRED");
+
+        if (!MobileNumberHelper.IsValidMobile(request.MobileNumber) || !string.Equals(request.Purpose?.Trim(), "Login", StringComparison.OrdinalIgnoreCase))
             return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status400BadRequest, "A valid mobile number and OTP are required.", "INVALID_OTP_REQUEST");
 
-        var verification = await repository.VerifyOtpAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), "Login", TokenHelper.Hash(request.Otp, settings.JwtSigningKey), cancellationToken);
-        if (!verification.Success)
-            return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status401Unauthorized, "The OTP is invalid, expired, or has exceeded the maximum attempts.", verification.FailureCode);
+        var otp = request.Otp.Trim();
+        // A malformed code can never match, so reject it without touching the stored attempt counter.
+        if (otp.Length != 6 || !otp.All(char.IsAsciiDigit))
+            return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status400BadRequest, "The OTP you entered is invalid.", "INVALID_OTP");
 
-        var user = await repository.RegisterOrGetUserAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), cancellationToken);
-        return ResponseFactory.Success(await IssueTokensAsync(user, cancellationToken), "Authentication successful.");
+        var mobile = MobileNumberHelper.NormalizeMobile(request.MobileNumber);
+        if (!VerificationsInProgress.TryAdd(mobile, 0))
+            return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status409Conflict, "An OTP verification is already in progress.", "OTP_VERIFICATION_IN_PROGRESS");
+
+        try
+        {
+            var verification = await repository.VerifyOtpAsync(mobile, "Login", TokenHelper.Hash(otp, settings.JwtSigningKey), cancellationToken);
+            if (!verification.Success)
+                return VerificationFailure(verification.FailureCode);
+
+            var user = await repository.RegisterOrGetUserAsync(mobile, cancellationToken);
+            return ResponseFactory.Success(await IssueTokensAsync(user, cancellationToken), "Authentication successful.");
+        }
+        finally
+        {
+            VerificationsInProgress.TryRemove(mobile, out _);
+        }
     }
+
+    private static CommonResponse<TokenResponseDto> VerificationFailure(string failureCode) => failureCode switch
+    {
+        "OTP_MAX_ATTEMPTS" => ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status429TooManyRequests, "Maximum OTP attempts exceeded. Please request a new OTP.", "MAX_ATTEMPTS_EXCEEDED"),
+        // No active OTP means it expired, was replaced by a resend, or was already used: in every case the user needs a new one.
+        "OTP_EXPIRED" or "OTP_NOT_FOUND" => ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status401Unauthorized, "The OTP has expired. Please request a new OTP.", "OTP_EXPIRED"),
+        _ => ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status401Unauthorized, "The OTP you entered is incorrect.", "INVALID_OTP")
+    };
 
     public async Task<CommonResponse<SessionContextResponse>> GetSessionContextAsync(long? userId, CancellationToken cancellationToken = default)
     {

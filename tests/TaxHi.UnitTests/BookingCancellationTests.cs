@@ -272,7 +272,7 @@ public class BookingCancellationTests
     private sealed class FakeNotifier : IOtpNotifier
     {
         public int Sent;
-        public Task SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default) { Sent++; return Task.CompletedTask; }
+        public Task<bool> SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default) { Sent++; return Task.FromResult(true); }
     }
 
     private sealed class FakeAuthRepo : IAuthenticationRepository
