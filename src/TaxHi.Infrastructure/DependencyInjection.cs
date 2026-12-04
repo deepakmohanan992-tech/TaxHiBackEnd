@@ -36,6 +36,8 @@ public static class DependencyInjection
             throw new InvalidOperationException("Booking:HoldDurationMinutes must be between 1 and 1440.");
         if (BookingSettings.LockTimeoutMilliseconds(configuration) is not (>= 0 and <= 120000))
             throw new InvalidOperationException("Booking:LockTimeoutMilliseconds must be between 0 and 120000.");
+        if (BookingSettings.RazorpayPlatformPercentage(configuration) is not (>= 0 and <= 100))
+            throw new InvalidOperationException("RazorpayPlatformPercentage must be between 0 and 100.");
         services.AddScoped<IBookingRepository, BookingRepository>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<IBookingInvoiceRepository, BookingInvoiceRepository>();

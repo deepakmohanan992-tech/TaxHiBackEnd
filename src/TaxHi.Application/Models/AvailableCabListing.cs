@@ -18,6 +18,8 @@ public sealed class AvailableCabListing
     public decimal? DiscountedAmount { get; init; }
     public decimal? GSTPercentage { get; init; }
     public decimal? GSTAmount { get; init; }
+    /// <summary>Platform fee: OriginalAmount x RazorpayPlatformPercentage / 100, rounded to 2 places. Already included in FinalFare; null when there is no fare.</summary>
+    public decimal? PlatformAmount { get; init; }
     public decimal? IncludedKilometres { get; init; }
     public decimal? PostLimitChargePerKM { get; init; }
     public string? Inclusions { get; init; }
@@ -43,7 +45,7 @@ public sealed class AvailableCabListing
     /// <summary>Airport mode: sum of the applicable airport charges (0 when none). Not part of OriginalAmount.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? AirportCharges { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AirportChargeItem>? AirportChargeItems { get; set; }
-    /// <summary>OriginalAmount + GSTAmount + AirportCharges.</summary>
+    /// <summary>OriginalAmount + GSTAmount + AirportCharges + PlatformAmount (the platform fee is included exactly once).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? FinalFare { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? HalfPayAmount { get; set; }
 }

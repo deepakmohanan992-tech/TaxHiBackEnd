@@ -104,6 +104,8 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             parameters.Add("DriverAllowance", request.DriverAllowance, DbType.Decimal);
             parameters.Add("AddOnsTotalAmount", request.AddOnsTotalAmount, DbType.Decimal);
             parameters.Add("GSTAmount", request.GSTAmount, DbType.Decimal);
+            // Saved as received from the listing flow (already validated by the service); never recalculated.
+            parameters.Add("PlatformAmount", Math.Round(request.PlatformAmount, 2, MidpointRounding.AwayFromZero), DbType.Decimal);
             parameters.Add("TotalFare", amounts.TotalFare, DbType.Decimal);
             parameters.Add("PayableNowAmount", amounts.PayableNowAmount, DbType.Decimal);
             parameters.Add("BalancePayableAmount", amounts.BalancePayableAmount, DbType.Decimal);

@@ -4,6 +4,7 @@ using Dapper;
 using Microsoft.Extensions.Configuration;
 using TaxHi.Application.Models;
 using TaxHi.Application.Repositories;
+using TaxHi.Infrastructure.Common;
 using TaxHi.Infrastructure.Models;
 using static TaxHi.Infrastructure.Helpers.SearchHelper;
 
@@ -87,6 +88,9 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         parameters.Add("CurrentPage", request.CurrentPage, DbType.Int32);
         parameters.Add("PageSize", request.PageSize, DbType.Int32);
         parameters.Add("Keyword", keyword, DbType.String);
+
+        // From appsettings.json (RazorpayPlatformPercentage); the procedure calculates PlatformAmount from it.
+        parameters.Add("RazorpayPlatformPercentage", BookingSettings.RazorpayPlatformPercentage(configuration), DbType.Decimal, precision: 9, scale: 4);
 
         // Only sent when a vehicle is requested, so a request without it calls the procedure exactly as before.
         if (request.VehicleDetailsId.HasValue)

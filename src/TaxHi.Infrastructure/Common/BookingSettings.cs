@@ -24,4 +24,10 @@ public static class BookingSettings
     public static int PartialRefundHoursBeforePickup(IConfiguration c) => c.GetValue("Booking:PartialRefundHoursBeforePickup", 12);
 
     public static decimal PartialRefundPercent(IConfiguration c) => c.GetValue("Booking:PartialRefundPercent", 50m);
+
+    /// <summary>
+    /// Platform fee as a percentage of the original fare (top-level key "RazorpayPlatformPercentage", spelled as in appsettings.json).
+    /// 0 when the key is absent, so the fee is never applied by accident.
+    /// </summary>
+    public static decimal RazorpayPlatformPercentage(IConfiguration c) => c.GetValue("RazorpayPlatformPercentage", 0m);
 }

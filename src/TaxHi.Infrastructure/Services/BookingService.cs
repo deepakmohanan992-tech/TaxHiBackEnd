@@ -37,7 +37,7 @@ public sealed partial class BookingService(
         SaveBookingPaymentRequest request, int userId,
         CancellationToken cancellationToken = default)
     {
-        var error = Validate(request, out var amounts);
+        var error = Validate(request, BookingSettings.RazorpayPlatformPercentage(configuration), out var amounts);
         if (error is not null)
             return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, error.Value.Message, error.Value.Code);
 
@@ -358,7 +358,7 @@ public sealed partial class BookingService(
         return 0m;
     }
 
-    private static (string Message, string Code)? Validate(SaveBookingPaymentRequest r, out BookingAmounts? amounts)
+    private static (string Message, string Code)? Validate(SaveBookingPaymentRequest r, decimal platformPercent, out BookingAmounts? amounts)
     {
         amounts = null;
 
@@ -418,7 +418,15 @@ public sealed partial class BookingService(
         if (Math.Abs(addOnsSum - Round(r.AddOnsTotalAmount)) > Tolerance)
             return ("AddOnsTotalAmount does not match the selected add-ons.", "ADDONS_TOTAL_MISMATCH");
 
-        var total = Round(r.BaseFare + r.DriverAllowance + addOnsSum + r.GSTAmount - r.DiscountAmount);
+        // PlatformAmount is the value availableCabListing returned; it is not recalculated here, only sanity-checked:
+        // never negative, and never more than the configured percentage of the base fare (so a client cannot inflate it).
+        var platformAmount = Round(r.PlatformAmount);
+        if (platformAmount < 0)
+            return ("PlatformAmount is invalid.", "INVALID_PLATFORM_AMOUNT");
+        if (platformAmount > Round(r.BaseFare + r.GSTAmount * platformPercent / 100m) + Tolerance)
+            return ("PlatformAmount does not match the configured platform fee.", "INVALID_PLATFORM_AMOUNT");
+
+        var total = Round(r.BaseFare + r.DriverAllowance + addOnsSum + r.GSTAmount + platformAmount - r.DiscountAmount);
         if (total <= 0)
             return ("TotalFare must be greater than zero.", "INVALID_TOTAL_FARE");
         if (Math.Abs(total - Round(r.TotalFare)) > Tolerance)

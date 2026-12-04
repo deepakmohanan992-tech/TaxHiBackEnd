@@ -46,6 +46,8 @@ public sealed class SaveBookingPaymentRequest
     public decimal DriverAllowance { get; init; }
     public decimal AddOnsTotalAmount { get; init; }
     public decimal GSTAmount { get; init; }
+    /// <summary>The PlatformAmount returned by availableCabListing, passed back unchanged. Never recalculated here; included in TotalFare. Omitted = 0.</summary>
+    public decimal PlatformAmount { get; init; }
     public decimal TotalFare { get; init; }
     public decimal PayableNowAmount { get; init; }
     public decimal BalancePayableAmount { get; init; }
