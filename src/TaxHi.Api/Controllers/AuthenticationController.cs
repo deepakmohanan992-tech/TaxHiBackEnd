@@ -69,7 +69,9 @@ public sealed class AuthenticationController(IAuthenticationService authenticati
         var subject = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
             ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         var userId = long.TryParse(subject, out var parsedUserId) ? parsedUserId : (long?)null;
-        return Execute(authenticationService.UpdateAccountSettingsAsync(userId, request, userContext.VendorId, cancellationToken));
+        request.VendorId = userContext.VendorId ?? 0;
+
+        return Execute(authenticationService.UpdateAccountSettingsAsync(userId, request, cancellationToken));
     }
 
     [AllowAnonymous]

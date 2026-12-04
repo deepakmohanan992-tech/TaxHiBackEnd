@@ -63,7 +63,7 @@ public sealed class UpdateAccountSettingsRequest
     public string Name { get; set; } = string.Empty;
     public string? Email { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
-    public long VendorId { get; init; }
+    public long VendorId { get; set; }
 }
 
 public sealed class SessionContextResponse
