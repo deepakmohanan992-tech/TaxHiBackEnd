@@ -304,6 +304,26 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         return await connection.QuerySingleAsync<int>(command);
     }
 
+    public async Task<RazorpayWebhookEventStatus?> GetRazorpayWebhookStatusAsync(
+        string gatewayOrderId, string? gatewayPaymentId, CancellationToken cancellationToken = default)
+    {
+        var parameters = new DynamicParameters();
+        parameters.Add("GatewayOrderId", gatewayOrderId, DbType.AnsiString, size: 64);
+        parameters.Add("GatewayPaymentId", gatewayPaymentId, DbType.AnsiString, size: 64);
+        return await connection.QueryFirstOrDefaultAsync<RazorpayWebhookEventStatus>(new CommandDefinition(
+            "usp_GetRazorpayWebhookPaymentStatus", parameters, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
+    }
+
+    public async Task<bool> IsFirstCapturedWebhookEventAsync(
+        string gatewayOrderId, string eventId, CancellationToken cancellationToken = default)
+    {
+        var parameters = new DynamicParameters();
+        parameters.Add("GatewayOrderId", gatewayOrderId, DbType.AnsiString, size: 64);
+        parameters.Add("EventId", eventId, DbType.AnsiString, size: 100);
+        return await connection.QuerySingleAsync<bool>(new CommandDefinition(
+            "usp_IsFirstRazorpayCapturedEvent", parameters, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
+    }
+
     public Task<GatewayPaymentResult> FailGatewayPaymentAsync(
         string gatewayOrderId, string? gatewayPaymentId, string? reason,
         string? eventId, string? eventType, CancellationToken cancellationToken = default)

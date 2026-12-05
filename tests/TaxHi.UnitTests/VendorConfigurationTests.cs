@@ -102,5 +102,7 @@ public class VendorConfigurationTests
         public Task<GatewayPaymentResult> CancelPaymentAttemptAsync(long bookingId, long userId, string? reason, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<int> ExpireLapsedHoldsAsync(int graceMinutes, int batchSize, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GatewayPaymentResult> FailGatewayPaymentAsync(string gatewayOrderId, string? gatewayPaymentId, string? reason, string? eventId, string? eventType, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<RazorpayWebhookEventStatus?> GetRazorpayWebhookStatusAsync(string gatewayOrderId, string? gatewayPaymentId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> IsFirstCapturedWebhookEventAsync(string gatewayOrderId, string eventId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
 }

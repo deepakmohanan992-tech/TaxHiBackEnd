@@ -52,6 +52,14 @@ public interface IBookingRepository
     /// <summary>Marks unpaid bookings whose hold lapsed more than <paramref name="graceMinutes"/> ago as failed. Returns how many.</summary>
     Task<int> ExpireLapsedHoldsAsync(int graceMinutes, int batchSize, CancellationToken cancellationToken = default);
 
+    /// <summary>Webhook event state of an order (usp_GetRazorpayWebhookPaymentStatus); null when no webhook event has been logged yet.</summary>
+    Task<RazorpayWebhookEventStatus?> GetRazorpayWebhookStatusAsync(
+        string gatewayOrderId, string? gatewayPaymentId, CancellationToken cancellationToken = default);
+
+    /// <summary>True when this payment.captured event is the first one processed for its order (usp_IsFirstRazorpayCapturedEvent).</summary>
+    Task<bool> IsFirstCapturedWebhookEventAsync(
+        string gatewayOrderId, string eventId, CancellationToken cancellationToken = default);
+
     /// <summary>Records a failed attempt. Never downgrades a successful payment.</summary>
     Task<GatewayPaymentResult> FailGatewayPaymentAsync(
         string gatewayOrderId, string? gatewayPaymentId, string? reason,

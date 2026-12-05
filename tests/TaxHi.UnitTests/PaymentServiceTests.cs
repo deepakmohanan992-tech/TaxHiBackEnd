@@ -188,8 +188,9 @@ public class PaymentServiceTests
         Assert.False(response.Data!.AlreadyProcessed);
         Assert.Equal("Confirmed", response.Data.BookingStatus);
         Assert.Null(f.Repo.LastAmountPaise);
-        Assert.True(f.Invoices.LastRegenerate);
-        Assert.Equal(1, f.Emails.Sent);
+        Assert.False(response.Data.InvoiceGenerated);
+        Assert.Null(response.Data.InvoiceUrl);
+        Assert.Equal(0, f.Emails.Sent); // notifications come only from the webhook
     }
 
     [Fact]
@@ -202,7 +203,6 @@ public class PaymentServiceTests
 
         Assert.True(response.Success);
         Assert.True(response.Data!.AlreadyProcessed);
-        Assert.False(f.Invoices.LastRegenerate);
         Assert.Equal(0, f.Emails.Sent);
     }
 
@@ -267,7 +267,54 @@ public class PaymentServiceTests
         Assert.Equal("evt_1", f.Repo.LastEventId);
         Assert.Equal("upi", f.Repo.LastMethod);
         Assert.True(f.Invoices.LastRegenerate);
-        Assert.Equal(1, f.Emails.Sent);
+        Assert.Equal(evt == "payment.captured" ? 1 : 0, f.Emails.Sent); // only payment.captured notifies
+    }
+
+    [Theory]
+    [InlineData("AlreadyProcessed", true, 1)]   // verify confirmed first; this is the first captured webhook for the order
+    [InlineData("AlreadyProcessed", false, 0)]  // an earlier captured webhook already notified
+    [InlineData("DuplicateEvent", true, 0)]     // Razorpay redelivery of the same event
+    [InlineData("OrderNotFound", true, 0)]
+    [InlineData("Failed", true, 0)]
+    public async Task Webhook_Captured_NotifiesOnlyOncePerPayment(string outcome, bool isFirst, int expectedSent)
+    {
+        var f = new Fixture();
+        f.Repo.Confirm = Result(outcome);
+        f.Repo.IsFirst = isFirst;
+        var body = Body("payment.captured");
+        var response = await f.Service.HandleWebhookAsync(body, Sign(body, WebhookSecret), "evt_1");
+        Assert.True(response.Success);
+        Assert.Equal(expectedSent, f.Emails.Sent);
+    }
+
+    // ------------------------------------------------------------ webhook status (polled by the frontend)
+    [Theory]
+    [InlineData(null, null, false, "Pending")]
+    [InlineData("payment.captured", "Confirmed", true, "Confirmed")]
+    [InlineData("payment.captured", "AlreadyProcessed", true, "Confirmed")]
+    [InlineData("payment.captured", "OrderNotFound", false, "Pending")]
+    [InlineData("payment.failed", "Failed", false, "Failed")]
+    public async Task WebhookStatus_MapsEventsToStatus(string? eventType, string? outcome, bool confirmed, string expected)
+    {
+        var f = new Fixture();
+        f.Repo.Context = Ctx(orderId: "order_1");
+        f.Repo.WebhookStatus = eventType is null ? null
+            : new RazorpayWebhookEventStatus { IsConfirmed = confirmed, LatestEventType = eventType, LatestOutcome = outcome, GatewayOrderId = "order_1", GatewayPaymentId = "pay_1" };
+
+        var response = await f.Service.GetWebhookStatusAsync("order_1", 7);
+
+        Assert.True(response.Success);
+        Assert.Equal(expected, response.Data!.Status);
+        Assert.Equal(expected == "Confirmed", response.Data.IsConfirmed);
+    }
+
+    [Fact]
+    public async Task WebhookStatus_OrderOfAnotherUser_Is404()
+    {
+        var f = new Fixture();
+        f.Repo.Context = Ctx(orderId: "order_1", userId: 99);
+        var response = await f.Service.GetWebhookStatusAsync("order_1", 7);
+        Assert.Equal(404, response.StatusCode);
     }
 
     [Fact]
@@ -467,6 +514,9 @@ public class PaymentServiceTests
         { ConfirmCalls++; LastAmountPaise = amountPaise; LastEventId = eventId; LastMethod = paymentMethod; return Task.FromResult(Confirm); }
         public GatewayPaymentResult Cancel = Result("Released"); public int CancelCalls;
         public Task<GatewayPaymentResult> CancelPaymentAttemptAsync(long bookingId, long userId, string? reason, CancellationToken cancellationToken = default) { CancelCalls++; return Task.FromResult(Cancel); }
+        public RazorpayWebhookEventStatus? WebhookStatus; public bool IsFirst;
+        public Task<RazorpayWebhookEventStatus?> GetRazorpayWebhookStatusAsync(string gatewayOrderId, string? gatewayPaymentId, CancellationToken cancellationToken = default) => Task.FromResult(WebhookStatus);
+        public Task<bool> IsFirstCapturedWebhookEventAsync(string gatewayOrderId, string eventId, CancellationToken cancellationToken = default) => Task.FromResult(IsFirst);
         public Task<int> ExpireLapsedHoldsAsync(int graceMinutes, int batchSize, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<GatewayPaymentResult> FailGatewayPaymentAsync(string gatewayOrderId, string? gatewayPaymentId, string? reason, string? eventId, string? eventType, CancellationToken cancellationToken = default) { FailCalls++; return Task.FromResult(Fail); }
         public Task<SaveBookingPaymentResponse> SaveBookingPaymentAsync(SaveBookingPaymentRequest request, int userId, BookingAmounts amounts, string bookingNo, string tripCode, CancellationToken cancellationToken = default) => throw new NotImplementedException();

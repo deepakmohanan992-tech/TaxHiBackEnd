@@ -160,12 +160,8 @@ public sealed class PaymentService(
                 case "Confirmed":
                 case "AlreadyProcessed":
                     var alreadyProcessed = result.Outcome == "AlreadyProcessed";
-                    var invoice = await invoiceService.EnsureInvoiceAsync(
-                        result.BookingId, result.UserId, result.BookingNo, regenerate: !alreadyProcessed, cancellationToken: CancellationToken.None);
-                    // Only the call that actually confirmed the payment sends the email; a repeat verify or the
-                    // webhook arriving later sees "AlreadyProcessed" and does not send a duplicate.
-                    if (!alreadyProcessed)
-                        await SendConfirmationEmailAsync(result.BookingId, result.UserId, CancellationToken.None);
+                    // Return the confirmation immediately. PDF generation can exceed the payment request timeout;
+                    // the webhook and the invoice download/retry endpoint generate the invoice separately.
                     return ResponseFactory.Success(new PaymentVerificationResponse
                     {
                         BookingId = result.BookingId,
@@ -175,8 +171,8 @@ public sealed class PaymentService(
                         AmountPaid = result.AmountPaid,
                         BalancePayableAmount = result.BalancePayableAmount,
                         AlreadyProcessed = alreadyProcessed,
-                        InvoiceGenerated = invoice.InvoiceGenerated,
-                        InvoiceUrl = invoice.InvoiceUrl
+                        InvoiceGenerated = false,
+                        InvoiceUrl = null
                     }, alreadyProcessed ? "Payment was already verified." : "Payment verified and booking confirmed.");
 
                 case "RefundRequired":
@@ -251,7 +247,7 @@ public sealed class PaymentService(
                     if (confirmed.Outcome == "Confirmed")
                     {
                         await invoiceService.EnsureInvoiceAsync(confirmed.BookingId, confirmed.UserId, confirmed.BookingNo, regenerate: true, cancellationToken: CancellationToken.None);
-                        await SendConfirmationEmailAsync(confirmed.BookingId, confirmed.UserId, CancellationToken.None);
+                        // Notifications are left to the Razorpay webhook.
                     }
 
                     if (confirmed.Outcome is "Confirmed" or "AlreadyProcessed")
@@ -403,8 +399,18 @@ public sealed class PaymentService(
                 orderId, paymentId, amountPaise, method.Length == 0 ? null : method, eventId, eventType, cancellationToken);
 
             if (result.Outcome == "Confirmed")
-            {
                 await invoiceService.EnsureInvoiceAsync(result.BookingId, result.UserId, result.BookingNo, regenerate: true, cancellationToken: CancellationToken.None);
+
+            // Notifications (SMS, WhatsApp, email) go out only from here, for a payment.captured event, once per payment:
+            //  - Outcome "Confirmed": this webhook confirmed the booking.
+            //  - Outcome "AlreadyProcessed": the checkout verify call confirmed the booking first (it no longer notifies),
+            //    so the first payment.captured webhook for the order sends them. Redeliveries of an event come back as
+            //    "DuplicateEvent" and later events for the order are not "first", so nothing is sent twice.
+            // "Failed", "OrderNotFound" and every other outcome never notify.
+            if (eventType == "payment.captured" && await ShouldNotifyAsync(result.Outcome, orderId, eventId))
+            {
+                if (result.Outcome == "AlreadyProcessed")
+                    await invoiceService.EnsureInvoiceAsync(result.BookingId, result.UserId, result.BookingNo, regenerate: false, cancellationToken: CancellationToken.None);
                 await SendConfirmationEmailAsync(result.BookingId, result.UserId, CancellationToken.None);
             }
 
@@ -415,6 +421,75 @@ public sealed class PaymentService(
             // Non-2xx makes Razorpay redeliver; the event row rolled back with the transaction, so the retry reprocesses.
             logger.LogError(ex, "Database error while processing Razorpay webhook {EventType} for order {OrderId} (SQL error {Number}).", eventType, orderId, ex.Number);
             return ResponseFactory.Failure<string>(StatusCodes.Status500InternalServerError, "Webhook processing failed.", "WEBHOOK_PROCESSING_FAILED");
+        }
+    }
+
+    private async Task<bool> ShouldNotifyAsync(string outcome, string orderId, string? eventId)
+    {
+        if (outcome == "Confirmed") return true;
+        if (outcome != "AlreadyProcessed" || string.IsNullOrEmpty(eventId)) return false;
+        try
+        {
+            return await repository.IsFirstCapturedWebhookEventAsync(orderId, eventId, CancellationToken.None);
+        }
+        catch (SqlException ex)
+        {
+            // Skipping is safer than risking a duplicate; the payment itself is already confirmed.
+            logger.LogError(ex, "Could not decide whether to notify for order {OrderId}.", orderId);
+            return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ webhook status (polled by the frontend)
+
+    public async Task<CommonResponse<RazorpayWebhookStatusResponse>> GetWebhookStatusAsync(
+        string gatewayOrderId, int userId, CancellationToken cancellationToken = default)
+    {
+        if (userId <= 0)
+            return ResponseFactory.Failure<RazorpayWebhookStatusResponse>(StatusCodes.Status401Unauthorized, "Authentication is required.", "UNAUTHORIZED");
+        if (!IsValidId(gatewayOrderId))
+            return ResponseFactory.Failure<RazorpayWebhookStatusResponse>(StatusCodes.Status400BadRequest, "A valid gatewayOrderId is required.", "INVALID_ORDER_ID");
+
+        try
+        {
+            // Same answer for "not yours" and "missing" so order ids cannot be probed.
+            var context = await repository.GetPaymentContextAsync(null, gatewayOrderId, cancellationToken);
+            if (context is null || context.UserId != userId)
+                return ResponseFactory.Failure<RazorpayWebhookStatusResponse>(StatusCodes.Status404NotFound, "Payment order not found.", "PAYMENT_ORDER_NOT_FOUND");
+
+            var row = await repository.GetRazorpayWebhookStatusAsync(gatewayOrderId, null, cancellationToken);
+
+            // No row yet (the webhook can arrive after the frontend asks) or OrderNotFound (it arrived before the order was
+            // committed) both mean "not confirmed yet": the frontend keeps polling.
+            var status = row switch
+            {
+                null => "Pending",
+                { IsConfirmed: true } => "Confirmed",
+                { LatestEventType: "payment.failed" } or { LatestOutcome: "Failed" } => "Failed",
+                _ => "Pending"
+            };
+
+            return ResponseFactory.Success(new RazorpayWebhookStatusResponse
+            {
+                IsConfirmed = status == "Confirmed",
+                Status = status,
+                EventType = row?.LatestEventType,
+                Outcome = row?.LatestOutcome,
+                GatewayOrderId = gatewayOrderId,
+                GatewayPaymentId = row?.GatewayPaymentId
+            }, "Webhook status retrieved.");
+        }
+        catch (SqlException ex) when (SqlErrors.IsTimeout(ex) && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Database timeout while reading webhook status (SQL error {Number}).", ex.Number);
+            return ResponseFactory.Failure<RazorpayWebhookStatusResponse>(StatusCodes.Status504GatewayTimeout,
+                "The request took too long. Please try again.", "REQUEST_TIMEOUT");
+        }
+        catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Database error while reading webhook status (SQL error {Number}).", ex.Number);
+            return ResponseFactory.Failure<RazorpayWebhookStatusResponse>(StatusCodes.Status500InternalServerError,
+                "Unable to read the payment status right now.", "WEBHOOK_STATUS_FAILED");
         }
     }
 

@@ -46,6 +46,17 @@ public sealed class PaymentController(IPaymentService paymentService) : Controll
         return StatusCode(response.StatusCode, response);
     }
 
+    // Lightweight poll for the frontend: has the Razorpay webhook confirmed this order yet? Show the booking confirmation only on "Confirmed".
+    [Authorize]
+    [RequestTimeout("payment")]
+    [HttpGet("webhook-status")]
+    public async Task<ActionResult<CommonResponse<RazorpayWebhookStatusResponse>>> WebhookStatus(
+        [FromQuery] string gatewayOrderId, CancellationToken cancellationToken)
+    {
+        var response = await paymentService.GetWebhookStatusAsync(gatewayOrderId, CurrentUserId(), cancellationToken);
+        return StatusCode(response.StatusCode, response);
+    }
+
     // Called by Razorpay, so no JWT; authenticity comes from the X-Razorpay-Signature HMAC over the raw body.
     [AllowAnonymous]
     [DisableRequestTimeout]

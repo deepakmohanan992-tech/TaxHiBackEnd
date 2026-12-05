@@ -174,6 +174,28 @@ public sealed class PaymentVerificationResponse
     public string? InvoiceUrl { get; set; }
 }
 
+/// <summary>Whether the Razorpay webhook has confirmed an order yet. Polled by the frontend before it shows the booking confirmation.</summary>
+public sealed class RazorpayWebhookStatusResponse
+{
+    public bool IsConfirmed { get; set; }
+    /// <summary>Confirmed | Pending | Failed</summary>
+    public string Status { get; set; } = "Pending";
+    public string? EventType { get; set; }
+    public string? Outcome { get; set; }
+    public string GatewayOrderId { get; set; } = string.Empty;
+    public string? GatewayPaymentId { get; set; }
+}
+
+/// <summary>Row returned by usp_GetRazorpayWebhookPaymentStatus.</summary>
+public sealed class RazorpayWebhookEventStatus
+{
+    public bool IsConfirmed { get; set; }
+    public string? LatestEventType { get; set; }
+    public string? LatestOutcome { get; set; }
+    public string? GatewayOrderId { get; set; }
+    public string? GatewayPaymentId { get; set; }
+}
+
 /// <summary>Latest payment attempt of a booking, as read by USP_GetBookingPaymentContext.</summary>
 public sealed class BookingPaymentContext
 {

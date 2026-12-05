@@ -23,6 +23,13 @@ public interface IPaymentService
     Task<CommonResponse<PaymentCancellationResponse>> CancelPaymentAsync(
         CancelPaymentRequest request, int userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Whether the Razorpay webhook has confirmed the order (Confirmed / Pending / Failed). Only the order's owner can ask.
+    /// Pending covers "webhook not here yet", so the frontend can poll safely.
+    /// </summary>
+    Task<CommonResponse<RazorpayWebhookStatusResponse>> GetWebhookStatusAsync(
+        string gatewayOrderId, int userId, CancellationToken cancellationToken = default);
+
     /// <summary>Processes a Razorpay webhook (raw body + signature header) idempotently.</summary>
     Task<CommonResponse<string>> HandleWebhookAsync(
         string rawBody, string? signature, string? eventId, CancellationToken cancellationToken = default);
