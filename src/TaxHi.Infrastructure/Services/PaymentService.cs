@@ -26,8 +26,12 @@ public sealed class PaymentService(
     IBookingInvoiceService invoiceService,
     IBookingConfirmationEmailService confirmationEmailService,
     IConfiguration configuration,
-    ILogger<PaymentService> logger) : IPaymentService
+    ILogger<PaymentService> logger,
+    IHttpClientFactory? httpClientFactory = null) : IPaymentService
 {
+    /// <summary>Named client for the webhook reachability probe. Kept apart from the Razorpay client so API credentials are never sent to the webhook host.</summary>
+    public const string WebhookHealthClientName = "RazorpayWebhookHealth";
+    private const int DefaultWebhookHealthTimeoutSeconds = 5;
     private const string Currency = "INR";
     private const int MaxIdLength = 64;
     private string KeyId => configuration["Razorpay:KeyId"] ?? string.Empty;
@@ -57,6 +61,12 @@ public sealed class PaymentService(
         if (!IsConfigured)
             return ResponseFactory.Failure<RazorpayOrderResponse>(StatusCodes.Status503ServiceUnavailable,
                 "Online payment is not available right now.", "PAYMENT_NOT_CONFIGURED");
+
+        // Razorpay can only confirm payments through the webhook, so do not take a booking hold or create an order
+        // while the public webhook endpoint (e.g. an ngrok tunnel) is unreachable.
+        if (!await IsWebhookReachableAsync(cancellationToken))
+            return ResponseFactory.Failure<RazorpayOrderResponse>(StatusCodes.Status503ServiceUnavailable,
+                "Online payment is temporarily unavailable. Please try again shortly.", "PAYMENT_WEBHOOK_UNAVAILABLE");
 
         // Existing flow: validates the fare breakup server-side, takes the vehicle lock, holds the vehicle and is
         // idempotent on ClientRequestId, so retries and double-clicks return the same booking and payment row.
@@ -120,6 +130,60 @@ public sealed class PaymentService(
             logger.LogError(ex, "Database error while creating payment order (SQL error {Number}).", ex.Number);
             return ResponseFactory.Failure<RazorpayOrderResponse>(StatusCodes.Status500InternalServerError,
                 "Unable to start the payment right now. Please try again.", "PAYMENT_ORDER_FAILED");
+        }
+    }
+
+    // ------------------------------------------------------------------ webhook availability
+
+    /// <summary>
+    /// GETs the health endpoint that sits next to the POST webhook (<c>{Razorpay:WebhookUrl}/health</c>) and requires a 2xx.
+    /// Returns true when the check passes or is not configured (blank WebhookUrl). Never throws except when the caller cancels;
+    /// details are logged, never returned to the client.
+    /// </summary>
+    private async Task<bool> IsWebhookReachableAsync(CancellationToken cancellationToken)
+    {
+        var webhookUrl = configuration["Razorpay:WebhookUrl"]?.Trim();
+        if (string.IsNullOrEmpty(webhookUrl))
+            return true; // check disabled
+
+        if (httpClientFactory is null || !Uri.TryCreate(webhookUrl.TrimEnd('/') + "/health", UriKind.Absolute, out var healthUri)
+            || (healthUri.Scheme != Uri.UriSchemeHttps && healthUri.Scheme != Uri.UriSchemeHttp))
+        {
+            logger.LogError("Razorpay:WebhookUrl is not a valid absolute http(s) URL; the webhook availability check cannot run.");
+            return false;
+        }
+
+        var timeoutSeconds = configuration.GetValue<int?>("Razorpay:WebhookHealthTimeoutSeconds") is > 0 and var t ? t : DefaultWebhookHealthTimeoutSeconds;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        // The host is logged without the path/query so nothing sensitive can leak into logs.
+        var host = healthUri.GetLeftPart(UriPartial.Authority);
+
+        try
+        {
+            var client = httpClientFactory.CreateClient(WebhookHealthClientName);
+            using var message = new HttpRequestMessage(HttpMethod.Get, healthUri);
+            message.Headers.TryAddWithoutValidation("ngrok-skip-browser-warning", "true"); // skip ngrok's HTML interstitial
+            using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.IsSuccessStatusCode)
+                return true;
+
+            logger.LogError("Razorpay webhook health check at {Host} returned HTTP {Status}; order creation blocked.", host, (int)response.StatusCode);
+            return false;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw; // the caller gave up; not a webhook failure
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogError("Razorpay webhook health check at {Host} timed out after {Seconds}s; order creation blocked.", host, timeoutSeconds);
+            return false;
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogError(ex, "Razorpay webhook health check at {Host} could not connect; order creation blocked.", host);
+            return false;
         }
     }
 

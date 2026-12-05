@@ -28,14 +28,78 @@ public class PaymentServiceTests
         public FakeEmails Emails = new();
         public PaymentService Service;
 
-        public Fixture(string keyId = "rzp_test_abc")
+        public FakeHandler Health = new();
+
+        public Fixture(string keyId = "rzp_test_abc", string? webhookUrl = null)
         {
             Service = new PaymentService(
                 new HttpClient(Http) { BaseAddress = new Uri("https://api.razorpay.test/v1/") },
                 Bookings, Repo, Invoices, Emails,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Razorpay:KeyId"] = keyId, ["Razorpay:KeySecret"] = KeySecret, ["Razorpay:WebhookSecret"] = WebhookSecret, ["Razorpay:ApiBaseUrl"] = "https://api.razorpay.test/v1/" }).Build(),
-                NullLogger<PaymentService>.Instance);
+                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Razorpay:KeyId"] = keyId, ["Razorpay:KeySecret"] = KeySecret, ["Razorpay:WebhookSecret"] = WebhookSecret, ["Razorpay:ApiBaseUrl"] = "https://api.razorpay.test/v1/", ["Razorpay:WebhookUrl"] = webhookUrl }).Build(),
+                NullLogger<PaymentService>.Instance,
+                new FakeHttpClientFactory(Health));
         }
+    }
+
+    private sealed class FakeHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class ThrowingHandler(Exception ex) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw ex;
+    }
+
+    // ------------------------------------------------------------ webhook availability check
+    private const string WebhookUrl = "https://hooks.example.test/api/Payment/razorpay/RazorpayWebhook";
+
+    [Fact]
+    public async Task CreateOrder_WebhookHealthy_ContinuesAndProbesHealthEndpoint()
+    {
+        var f = new Fixture(webhookUrl: WebhookUrl);
+        f.Repo.Context = Ctx();
+        var response = await f.Service.CreateOrderAsync(new SaveBookingPaymentRequest(), 7);
+
+        Assert.True(response.Success);
+        Assert.Equal(1, f.Health.Calls);
+        Assert.Equal("/api/Payment/razorpay/RazorpayWebhook/health", f.Health.LastPath);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task CreateOrder_WebhookNon2xx_BlocksOrder(HttpStatusCode status)
+    {
+        var f = new Fixture(webhookUrl: WebhookUrl);
+        f.Health.Status = status;
+        f.Repo.Context = Ctx();
+        var response = await f.Service.CreateOrderAsync(new SaveBookingPaymentRequest(), 7);
+
+        Assert.False(response.Success);
+        Assert.Equal(503, response.StatusCode);
+        Assert.Equal("PAYMENT_WEBHOOK_UNAVAILABLE", response.ErrorCode);
+        Assert.Equal(0, f.Http.Calls);          // no Razorpay order
+        Assert.Equal(0, f.Bookings.SaveCalls);  // no booking hold either
+        Assert.DoesNotContain("hooks.example.test", response.Message);
+    }
+
+    [Theory]
+    [InlineData(typeof(HttpRequestException))]
+    [InlineData(typeof(TaskCanceledException))] // timeout
+    public async Task CreateOrder_WebhookConnectionFailureOrTimeout_BlocksOrder(Type exceptionType)
+    {
+        var f = new Fixture(webhookUrl: WebhookUrl);
+        var failing = new FakeHttpClientFactory(new ThrowingHandler((Exception)Activator.CreateInstance(exceptionType)!));
+        var service = new PaymentService(new HttpClient(f.Http) { BaseAddress = new Uri("https://api.razorpay.test/v1/") },
+            f.Bookings, f.Repo, f.Invoices, f.Emails,
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Razorpay:KeyId"] = "k", ["Razorpay:KeySecret"] = KeySecret, ["Razorpay:WebhookUrl"] = WebhookUrl }).Build(),
+            NullLogger<PaymentService>.Instance, failing);
+
+        var response = await service.CreateOrderAsync(new SaveBookingPaymentRequest(), 7);
+
+        Assert.Equal("PAYMENT_WEBHOOK_UNAVAILABLE", response.ErrorCode);
+        Assert.Equal(0, f.Http.Calls);
     }
 
     // ------------------------------------------------------------ create order
@@ -466,7 +530,8 @@ public class PaymentServiceTests
     private sealed class FakeBookingService : IBookingService
     {
         public CommonResponse<SaveBookingPaymentResponse> Result = new() { Success = true, StatusCode = 200, Data = new SaveBookingPaymentResponse { BookingId = 1 } };
-        public Task<CommonResponse<SaveBookingPaymentResponse>> SaveBookingPaymentAsync(SaveBookingPaymentRequest request, int userId, CancellationToken cancellationToken = default) => Task.FromResult(Result);
+        public int SaveCalls;
+        public Task<CommonResponse<SaveBookingPaymentResponse>> SaveBookingPaymentAsync(SaveBookingPaymentRequest request, int userId, CancellationToken cancellationToken = default) { SaveCalls++; return Task.FromResult(Result); }
         public Task<CommonResponse<VendorConfigurationResponse>> GetVendorConfigurationAsync(int? vendorId, int? vehicleBrandId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<CommonResponse<BookingListResponseDto>> GetBookingsAsync(int userId, int? vendorId, string? mode, int currentPage, int pageSize, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<CommonResponse<object>> SendCancellationOtpAsync(SendCancellationOtpRequest request, int userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();

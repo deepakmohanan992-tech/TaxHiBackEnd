@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Services;
+using TaxHi.Infrastructure.Common;
 
 namespace TaxHi.Api.Controllers;
 
@@ -73,6 +74,14 @@ public sealed class PaymentController(IPaymentService paymentService) : Controll
             cancellationToken);
         return StatusCode(response.StatusCode, response);
     }
+
+    // Reachability probe used by CreateOrder before it talks to Razorpay (GET, so the POST webhook above is never called
+    // without a signature). Anonymous and side-effect free; it reveals nothing beyond "up".
+    [AllowAnonymous]
+    [DisableRequestTimeout]
+    [HttpGet("RazorpayWebhook/health")]
+    public ActionResult<CommonResponse<string>> RazorpayWebhookHealth() =>
+        Ok(ResponseFactory.Success("OK", "Webhook endpoint is available."));
 
     private int CurrentUserId() => int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "0");
 }

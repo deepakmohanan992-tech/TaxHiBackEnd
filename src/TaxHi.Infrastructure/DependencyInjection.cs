@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IBookingEmailRepository, BookingEmailRepository>();
         services.AddScoped<IBookingConfirmationEmailService, BookingConfirmationEmailService>();
         services.AddHttpClient<IPaymentService, PaymentService>();
+        services.AddHttpClient(PaymentService.WebhookHealthClientName).RemoveAllLoggers();
         services.AddHttpClient<IGoogleMapsService, GoogleMapsService>();
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
