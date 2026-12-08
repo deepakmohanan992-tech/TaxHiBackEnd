@@ -48,4 +48,14 @@ public sealed class AvailableCabListing
     /// <summary>OriginalAmount + GSTAmount + AirportCharges + PlatformAmount (the platform fee is included exactly once).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? FinalFare { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? HalfPayAmount { get; set; }
+
+    // Local-mode package fields. Null, and left out of the JSON, for every other listing.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? LocalPackageId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PackageName { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? PackageHours { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? PackageKms { get; set; }
+    /// <summary>Package rate excluding GST.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? PackageRate { get; set; }
+    /// <summary>Oneway / RoundTrip with a package: Applied | NotConfigured | KmsExceeded | RateExceeded | Unavailable.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PackageStatus { get; set; }
 }

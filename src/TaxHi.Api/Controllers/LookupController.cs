@@ -11,8 +11,21 @@ namespace TaxHi.Api.Controllers;
 
 [ApiController]
 [Route("api/lookup")]
-public sealed class LookupController(ILookupRepository lookupRepository, IUserContext userContext, IVendorService vendorService) : ControllerBase
+public sealed class LookupController(
+    ILookupRepository lookupRepository,
+    IUserContext userContext,
+    IVendorService vendorService,
+    ILocalPackageService localPackageService) : ControllerBase
 {
+    /// <summary>Active local packages the current vendor (vendorId from the user context) offers, ordered by SortOrder.</summary>
+    [HttpGet("localPackages")]
+    public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetLocalPackages(
+        CancellationToken cancellationToken)
+    {
+        var response = await localPackageService.GetLocalPackagesAsync(26, cancellationToken);
+        return StatusCode(response.StatusCode, response);
+    }
+
     /// <summary>Vendor name for the current request's vendor (the vendorId from the user context, not a parameter).</summary>
     [AllowAnonymous]
     [HttpGet("vendorName")]

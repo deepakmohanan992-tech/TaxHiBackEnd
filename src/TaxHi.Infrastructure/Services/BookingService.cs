@@ -25,7 +25,8 @@ public sealed partial class BookingService(
     IOptions<AuthenticationOptions> authenticationOptions,
     IBookingConfirmationEmailService emailService,
     IConfiguration configuration,
-    ILogger<BookingService> logger) : IBookingService
+    ILogger<BookingService> logger,
+    IBookingPackageRepository? packageRepository = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
@@ -43,7 +44,52 @@ public sealed partial class BookingService(
 
         try
         {
+            // Optional package: only a request that selected a package for an Oneway / RoundTrip / Local trip is looked at.
+            // When no package applies (or the lookup is unavailable) the booking goes through the existing logic untouched.
+            var packageError = LocalPackageRules.ValidateRequest(request);
+            if (packageError is not null)
+                return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, packageError.Value.Message, packageError.Value.Code);
+
+            BookingPackageDto? package = null;
+            if (packageRepository is not null && LocalPackageRules.IsPackageRequest(request))
+            {
+                LocalPackageRate? rate = null;
+                var lookedUp = true;
+                try
+                {
+                    rate = await packageRepository.GetLocalPackageRateAsync(request.VendorId, request.VehicleCategoryId, request.LocalPackageId!.Value, cancellationToken);
+                }
+                catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    lookedUp = false;
+                    logger.LogError(ex, "Package lookup failed (SQL error {Number}); booking continues without a package.", ex.Number);
+                }
+
+                if (lookedUp)
+                {
+                    var validated = LocalPackageRules.ValidateAgainst(request, rate);
+                    if (validated.Error is { } invalid)
+                        return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, invalid.Message, invalid.Code);
+                    package = validated.Package;
+                }
+            }
+
             var saved = await repository.SaveBookingPaymentAsync(request, userId, amounts!, BookingRepository.GenerateBookingNo(), BookingRepository.GetTripCode(), cancellationToken);
+
+            // Stored once the booking exists (idempotent, so a duplicate request is harmless). The booking is already committed,
+            // so a failure here is logged, not returned; the response still carries the validated package.
+            if (package is not null && packageRepository is not null)
+            {
+                saved.Package = package;
+                try
+                {
+                    await packageRepository.SaveBookingPackageAsync(saved.BookingId, package, cancellationToken);
+                }
+                catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "Could not save the package of booking {BookingId} (SQL error {Number}).", saved.BookingId, ex.Number);
+                }
+            }
 
             // The booking is committed at this point. Invoice generation is best-effort and never throws,
             // so a PDF problem cannot turn a saved booking into a failed response.
@@ -121,6 +167,13 @@ public sealed partial class BookingService(
         try
         {
             var bookings = await repository.GetBookingsAsync(userId, vendorId, normalizedMode, currentPage, pageSize, cancellationToken);
+
+            // Package of each booking that has one (read separately, so the booking list procedure is untouched).
+            var packages = await BookingPackageLookup.TryGetAsync(packageRepository, bookings.Items.Select(b => b.BookingId).ToList(), logger, cancellationToken);
+            foreach (var booking in bookings.Items)
+                if (packages.TryGetValue(booking.BookingId, out var bookingPackage))
+                    booking.Package = bookingPackage;
+
             return ResponseFactory.Success(bookings, bookings.TotalRecords == 0
                 ? $"No {normalizedMode.ToLowerInvariant()} bookings found."
                 : $"{normalizedMode} bookings retrieved successfully.");

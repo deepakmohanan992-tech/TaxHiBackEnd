@@ -24,4 +24,7 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
 
     /// <summary>Oneway | RoundTrip | Airport | Local. Omitted (or Local) keeps the existing km-based pricing. The rate algorithm and airport terminal/direction are worked out by the API.</summary>
     [StringLength(20)] public string? Mode { get; init; }
+
+    /// <summary>Local mode only: the selected package (LocalPackageMaster.LocalPackageId, e.g. from api/lookup/localPackages). When set with Mode = Local the listing is priced per package; ignored for other modes. The city is sent as the pickup (PickupPlaceId / PickupLatitude / PickupLongitude), exactly like the From field of Oneway; no drop is needed.</summary>
+    [Range(1, int.MaxValue)] public int? LocalPackageId { get; init; }
 }

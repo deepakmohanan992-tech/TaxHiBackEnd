@@ -54,6 +54,16 @@ public sealed class SaveBookingPaymentRequest
 
     public List<BookingAddOnDto>? AddOns { get; init; }
 
+    // Optional Local package (Oneway / RoundTrip / Local). Only LocalPackageId is needed; everything else the client sends
+    // is checked against the database and never trusted: the package is validated for the vendor + vehicle category,
+    // TotalCalculatedKm (from availableCabListing) must not exceed the package km, and BaseFare / GSTAmount must be the package's.
+    public int? LocalPackageId { get; init; }
+    public decimal? TotalCalculatedKm { get; init; }
+    public string? PackageName { get; init; }
+    public decimal? PackageHours { get; init; }
+    public decimal? PackageKms { get; init; }
+    public decimal? PackageRate { get; init; }
+
     /// <summary>Optional Google route details (from api/Maps/ComputeRoute). Stored separately; never affects fare or billing distance.</summary>
     public TaxHi.Application.Models.Maps.BookingRouteDetailsDto? RouteDetails { get; init; }
 }
@@ -85,6 +95,9 @@ public sealed class SaveBookingPaymentResponse
     public bool InvoiceGenerated { get; set; }
     /// <summary>Authenticated download URL of the invoice PDF; null when <see cref="InvoiceGenerated"/> is false.</summary>
     public string? InvoiceUrl { get; set; }
+
+    /// <summary>The validated package the booking was made with; omitted when none was selected.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BookingPackageDto? Package { get; set; }
 }
 
 /// <summary>Server-computed, rounded amounts passed to the repository.</summary>
@@ -121,6 +134,9 @@ public sealed class BookingDto
     // UI action flags
     public bool CanCancel { get; set; }
     public bool CanEdit { get; set; }
+
+    /// <summary>The package the booking was made with; omitted when none was selected.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BookingPackageDto? Package { get; set; }
 }
 
 /// <summary>Paginated bookings of one tab plus pagination metadata and the Upcoming/Current/History tab counts.</summary>
@@ -172,6 +188,9 @@ public sealed class PaymentVerificationResponse
     public bool AlreadyProcessed { get; set; }
     public bool InvoiceGenerated { get; set; }
     public string? InvoiceUrl { get; set; }
+
+    /// <summary>The package the booking was made with; omitted when none was selected.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BookingPackageDto? Package { get; set; }
 }
 
 /// <summary>Whether the Razorpay webhook has confirmed an order yet. Polled by the frontend before it shows the booking confirmation.</summary>

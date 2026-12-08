@@ -110,6 +110,17 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             parameters.Add("YardDistances", BuildYardDistancesXml(yardDistances), DbType.Xml);
         }
 
+        // A selected package (Local, Oneway or RoundTrip): only then is LocalPackageId sent, so every other request calls
+        // the procedure exactly as before. Local sends its Mode here (the city travels as the pickup); Oneway / RoundTrip
+        // already sent theirs with the trip parameters above.
+        var packageMode = TripModes.Normalize(request.Mode);
+        if (request.LocalPackageId.HasValue && packageMode is TripModes.Local or TripModes.Oneway or TripModes.RoundTrip)
+        {
+            if (packageMode == TripModes.Local)
+                parameters.Add("Mode", TripModes.Local, DbType.AnsiString, size: 20);
+            parameters.Add("LocalPackageId", request.LocalPackageId, DbType.Int32);
+        }
+
         var command = new CommandDefinition(
             commandText: "USP_GetAvailableCabListing",
             parameters: parameters,

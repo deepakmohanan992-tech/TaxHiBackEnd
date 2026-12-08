@@ -27,7 +27,8 @@ public sealed class PaymentService(
     IBookingConfirmationEmailService confirmationEmailService,
     IConfiguration configuration,
     ILogger<PaymentService> logger,
-    IHttpClientFactory? httpClientFactory = null) : IPaymentService
+    IHttpClientFactory? httpClientFactory = null,
+    IBookingPackageRepository? packageRepository = null) : IPaymentService
 {
     /// <summary>Named client for the webhook reachability probe. Kept apart from the Razorpay client so API credentials are never sent to the webhook host.</summary>
     public const string WebhookHealthClientName = "RazorpayWebhookHealth";
@@ -224,6 +225,7 @@ public sealed class PaymentService(
                 case "Confirmed":
                 case "AlreadyProcessed":
                     var alreadyProcessed = result.Outcome == "AlreadyProcessed";
+                    var packages = await BookingPackageLookup.TryGetAsync(packageRepository, [result.BookingId], logger, cancellationToken);
                     // Return the confirmation immediately. PDF generation can exceed the payment request timeout;
                     // the webhook and the invoice download/retry endpoint generate the invoice separately.
                     return ResponseFactory.Success(new PaymentVerificationResponse
@@ -236,7 +238,8 @@ public sealed class PaymentService(
                         BalancePayableAmount = result.BalancePayableAmount,
                         AlreadyProcessed = alreadyProcessed,
                         InvoiceGenerated = false,
-                        InvoiceUrl = null
+                        InvoiceUrl = null,
+                        Package = packages.GetValueOrDefault(result.BookingId)
                     }, alreadyProcessed ? "Payment was already verified." : "Payment verified and booking confirmed.");
 
                 case "RefundRequired":
