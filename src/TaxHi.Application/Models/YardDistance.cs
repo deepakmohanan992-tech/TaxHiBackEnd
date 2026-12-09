@@ -11,7 +11,7 @@ public sealed class VendorYard
 }
 
 /// <summary>
-/// Road distances of one yard: to the customer's pickup, and to the drop. The drop distance is measured only when the
+/// Road distances of one yard: ToPickupKm is yard -> pickup, ToDropKm is drop -> yard. The drop distance is measured only when the
 /// trip charges part of the way back to the yard (Oneway / Airport with a rate algorithm above 100); otherwise it stays null.
 /// A null distance means "could not be resolved": the procedure never treats it as 0 km.
 /// </summary>

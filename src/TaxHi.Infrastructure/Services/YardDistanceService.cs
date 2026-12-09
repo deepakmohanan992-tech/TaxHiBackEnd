@@ -25,7 +25,7 @@ public sealed class YardDistanceService(
             return [];
         }
 
-        // Yard -> drop is only charged for Oneway / Airport above the base algorithm; RoundTrip never needs it.
+        // Drop -> yard is only charged for Oneway / Airport above the base algorithm; RoundTrip never needs it.
         var needsDrop = trip.Mode != TripModes.RoundTrip && trip.RateAlgorithm > NoReturnLegAlgorithm;
 
         using var gate = new SemaphoreSlim(MaxParallelLookups);
@@ -38,7 +38,7 @@ public sealed class YardDistanceService(
         var toDrop = needsDrop
             ? yards
                 .GroupBy(y => (y.Latitude, y.Longitude))
-                .ToDictionary(g => g.Key, g => LookupAsync(g.Key.Latitude, g.Key.Longitude, request.DropLatitude, request.DropLongitude))
+                .ToDictionary(g => g.Key, g => LookupAsync(request.DropLatitude, request.DropLongitude, g.Key.Latitude, g.Key.Longitude))
             : new Dictionary<(decimal?, decimal?), Task<decimal?>>();
 
         await Task.WhenAll(toPickup.Values.Concat(toDrop.Values));
@@ -55,7 +55,7 @@ public sealed class YardDistanceService(
                 {
                     dropKm = toDrop[(y.Latitude, y.Longitude)].Result;
                     if (dropKm is null)
-                        logger.LogWarning("Yard {YardId} has no usable distance to the drop (coordinates {Lat},{Lng}).", y.YardId, y.Latitude, y.Longitude);
+                        logger.LogWarning("Yard {YardId} has no usable distance from the drop (coordinates {Lat},{Lng}).", y.YardId, y.Latitude, y.Longitude);
                 }
 
                 return new YardDistance(y.YardId, pickupKm, dropKm);
