@@ -10,10 +10,8 @@ namespace TaxHi.Api.Controllers;
 
 [ApiController]
 [Route("api/lookup")]
-public sealed class LookupController(IVehicleFilterOptionsService filterOptionsService, IUserContext userContext, IVendorService vendorService) : ControllerBase
-{
 public sealed class LookupController(
-    ILookupRepository lookupRepository,
+    IVehicleFilterOptionsService filterOptionsService,
     IUserContext userContext,
     IVendorService vendorService,
     ILocalPackageService localPackageService) : ControllerBase

@@ -135,6 +135,8 @@ public class VehicleFilterOptionsServiceTests
             return Task.FromResult<IReadOnlyList<VehicleCategoryOption>>(Categories.Where(c => vehicleCategoryIds.Contains(c.VehicleCategoryId)).ToList());
         }
 
+        public Task<IReadOnlyList<SelectedItems>> GetLocalPackagesAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+
         public Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
 }

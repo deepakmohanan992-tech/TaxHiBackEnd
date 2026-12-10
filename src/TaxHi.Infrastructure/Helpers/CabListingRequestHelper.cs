@@ -29,11 +29,19 @@ internal static class CabListingRequestHelper
         Seats = seats,
         Recommended = request.Recommended,
         VehicleDetailsId = request.VehicleDetailsId,
-        Mode = request.Mode
+        Mode = request.Mode,
+        LocalPackageId = request.LocalPackageId
     };
 
-    /// <summary>True when the request names both a pickup and a drop (place id or coordinates), i.e. it is a listing query.</summary>
-    public static bool HasLocations(this AvailableCabListingRequestDto request) =>
-        (!string.IsNullOrWhiteSpace(request.PickupPlaceId) || request.PickupLatitude.HasValue || request.PickupLongitude.HasValue)
-        && (!string.IsNullOrWhiteSpace(request.DropPlaceId) || request.DropLatitude.HasValue || request.DropLongitude.HasValue);
+    /// <summary>
+    /// True when the request is a listing query: a pickup and a drop (place id or coordinates), or, for Local mode with a
+    /// selected package, a pickup alone (the same rule availableCabListing applies).
+    /// </summary>
+    public static bool HasLocations(this AvailableCabListingRequestDto request)
+    {
+        var hasPickup = !string.IsNullOrWhiteSpace(request.PickupPlaceId) || request.PickupLatitude.HasValue || request.PickupLongitude.HasValue;
+        var hasDrop = !string.IsNullOrWhiteSpace(request.DropPlaceId) || request.DropLatitude.HasValue || request.DropLongitude.HasValue;
+        var localPackageSearch = TripModes.Normalize(request.Mode) == TripModes.Local && request.LocalPackageId.HasValue;
+        return hasPickup && (hasDrop || localPackageSearch);
+    }
 }

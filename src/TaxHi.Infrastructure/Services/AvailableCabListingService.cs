@@ -79,9 +79,12 @@ public sealed class AvailableCabListingService(
         if (request.DropLatitude.HasValue != request.DropLongitude.HasValue)
             return Reject("DropLatitude and DropLongitude must be provided together.", "INVALID_DROP_COORDINATES");
 
+        // Local mode with a selected package is priced per package: the city is the pickup, and no drop is needed.
+        var localPackageSearch = TripModes.Normalize(request.Mode) == TripModes.Local && request.LocalPackageId.HasValue;
+
         // The procedure needs a pickup and a drop, each identified by a place id or by coordinates.
         if (string.IsNullOrWhiteSpace(request.PickupPlaceId) && !request.PickupLatitude.HasValue
-            || string.IsNullOrWhiteSpace(request.DropPlaceId) && !request.DropLatitude.HasValue)
+            || !localPackageSearch && string.IsNullOrWhiteSpace(request.DropPlaceId) && !request.DropLatitude.HasValue)
             return Reject("Pickup and drop locations are required.", "LOCATIONS_REQUIRED");
 
         // Trip mode (optional). No mode, or Local (reserved), keeps the existing km-based pricing untouched.
