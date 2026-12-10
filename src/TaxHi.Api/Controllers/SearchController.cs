@@ -10,9 +10,7 @@ namespace TaxHi.Api.Controllers;
 public sealed class SearchController(
     ISearchRepository searchRepository,
     IAirportTerminalService airportTerminalService,
-    IRouteDistanceService routeDistanceService,
-    IYardDistanceService yardDistanceService,
-    ITripContextService tripContextService,
+    IAvailableCabListingService cabListingService,
     IUserContext userContext) : ControllerBase
 {
     [HttpPost("locations")]
@@ -89,106 +87,26 @@ public sealed class SearchController(
         return StatusCode(response.StatusCode, response);
     }
 
-    private BadRequestObjectResult TripModeError(string message, string errorCode) =>
-        BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-        {
-            Success = false,
-            StatusCode = StatusCodes.Status400BadRequest,
-            Message = message,
-            ErrorCode = errorCode
-        });
-
     [HttpPost("availableCabListing")]
     public async Task<ActionResult<CommonResponse<PagedResult<AvailableCabListing>>>> GetAvailableCabListing(
         [FromBody] AvailableCabListingRequestDto request,
         CancellationToken cancellationToken)
     {
-        if (request.CurrentPage < 1)
+        // Validation, distance, trip mode and the listing procedure live in AvailableCabListingService
+        // (shared with the lookup filter options); its errors are the same 400 responses as before.
+        var outcome = await cabListingService.GetAsync(request, cancellationToken);
+        if (!outcome.Succeeded)
         {
             return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
             {
                 Success = false,
                 StatusCode = StatusCodes.Status400BadRequest,
-                Message = "CurrentPage must be greater than zero.",
-                ErrorCode = "INVALID_CURRENT_PAGE"
+                Message = outcome.ErrorMessage!,
+                ErrorCode = outcome.ErrorCode
             });
         }
 
-        if (request.PageSize is < 1 or > 100)
-        {
-            return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-            {
-                Success = false,
-                StatusCode = StatusCodes.Status400BadRequest,
-                Message = "PageSize must be between 1 and 100.",
-                ErrorCode = "INVALID_PAGE_SIZE"
-            });
-        }
-
-        // A coordinate pair must be complete; both pairs are optional (km is then 0).
-        if (request.PickupLatitude.HasValue != request.PickupLongitude.HasValue)
-        {
-            return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-            {
-                Success = false,
-                StatusCode = StatusCodes.Status400BadRequest,
-                Message = "PickupLatitude and PickupLongitude must be provided together.",
-                ErrorCode = "INVALID_PICKUP_COORDINATES"
-            });
-        }
-
-        if (request.DropLatitude.HasValue != request.DropLongitude.HasValue)
-        {
-            return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-            {
-                Success = false,
-                StatusCode = StatusCodes.Status400BadRequest,
-                Message = "DropLatitude and DropLongitude must be provided together.",
-                ErrorCode = "INVALID_DROP_COORDINATES"
-            });
-        }
-
-        // The procedure needs a pickup and a drop, each identified by a place id or by coordinates.
-        if (string.IsNullOrWhiteSpace(request.PickupPlaceId) && !request.PickupLatitude.HasValue
-            || string.IsNullOrWhiteSpace(request.DropPlaceId) && !request.DropLatitude.HasValue)
-        {
-            return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-            {
-                Success = false,
-                StatusCode = StatusCodes.Status400BadRequest,
-                Message = "Pickup and drop locations are required.",
-                ErrorCode = "LOCATIONS_REQUIRED"
-            });
-        }
-
-        // Trip mode (optional). No mode, or Local (reserved), keeps the existing km-based pricing untouched.
-        var mode = TripModes.Normalize(request.Mode);
-        if (!string.IsNullOrWhiteSpace(request.Mode) && mode is null)
-            return TripModeError("Mode must be Oneway, RoundTrip, Airport or Local.", "INVALID_MODE");
-
-        var tripMode = TripModes.UsesYardDistances(mode);
-        // Yard distances and the customer journey are measured from coordinates; a place id alone cannot be priced.
-        if (tripMode && (!request.PickupLatitude.HasValue || !request.DropLatitude.HasValue))
-            return TripModeError("Pickup and drop coordinates are required for the selected mode.", "COORDINATES_REQUIRED");
-
-        var km = await routeDistanceService.CalculateKmAsync(request, cancellationToken);
-        if (tripMode && km <= 0)
-            return TripModeError("The distance between pickup and drop could not be calculated.", "DISTANCE_UNAVAILABLE");
-
-        // The rate algorithm and, for Airport mode, the terminal and direction are worked out here, not sent by the UI.
-        TripContext? trip = null;
-        IReadOnlyList<YardDistance>? yardDistances = null;
-        if (tripMode)
-        {
-            var resolved = await tripContextService.ResolveAsync(request, km, cancellationToken);
-            if (resolved is { Succeeded: false })
-                return TripModeError(resolved.ErrorMessage!, resolved.ErrorCode!);
-
-            trip = resolved!.Context!;
-            yardDistances = await yardDistanceService.GetYardDistancesAsync(request, trip, cancellationToken);
-        }
-
-        var result = await searchRepository.GetAvailableCabListingAsync(request, km, trip, yardDistances, cancellationToken);
+        var result = outcome.Result!;
 
         if (result.TotalItems == 0 || result.Items.Count == 0)
         {

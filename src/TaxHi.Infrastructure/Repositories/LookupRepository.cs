@@ -49,6 +49,29 @@ public sealed class LookupRepository(IDbConnection connection) : ILookupReposito
             .ToList();
     }
 
+    public async Task<IReadOnlyList<VehicleCategoryOption>> GetVehicleCategoriesAsync(
+        IReadOnlyCollection<int> vehicleCategoryIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (vehicleCategoryIds is null || vehicleCategoryIds.Count == 0)
+            return [];
+
+        // Same table and IsActive rule as USP_GetVehicleTypes / USP_GetSeatingCapacity. Dapper expands @Ids into a
+        // parameterised IN list; the ids come from the listing procedure (one row per vendor and category), so it stays short.
+        var command = new CommandDefinition(
+            commandText: """
+                SELECT VC.VehicleCategoryId, VC.VehicleCategoryName, VC.SeatingCapacity
+                FROM dbo.TransportVehicleCategory VC
+                WHERE VC.IsActive = 1
+                  AND VC.VehicleCategoryId IN @Ids;
+                """,
+            parameters: new { Ids = vehicleCategoryIds.Distinct().ToArray() },
+            commandType: CommandType.Text,
+            cancellationToken: cancellationToken);
+
+        return (await connection.QueryAsync<VehicleCategoryOption>(command)).AsList();
+    }
+
     public async Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default)
     {
         var command = new CommandDefinition(
