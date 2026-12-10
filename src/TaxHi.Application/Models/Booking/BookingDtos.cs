@@ -51,7 +51,7 @@ public sealed class SaveBookingPaymentRequest
     public decimal TotalFare { get; init; }
     public decimal PayableNowAmount { get; init; }
     public decimal BalancePayableAmount { get; init; }
-
+    public decimal AirportCharges { get; init; }
     public List<BookingAddOnDto>? AddOns { get; init; }
 
     /// <summary>Optional Google route details (from api/Maps/ComputeRoute). Stored separately; never affects fare or billing distance.</summary>
