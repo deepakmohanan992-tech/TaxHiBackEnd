@@ -426,7 +426,7 @@ public sealed partial class BookingService(
         if (platformAmount > Round(r.BaseFare + r.GSTAmount * platformPercent / 100m) + Tolerance)
             return ("PlatformAmount does not match the configured platform fee.", "INVALID_PLATFORM_AMOUNT");
 
-        var total = Round(r.BaseFare + r.DriverAllowance + addOnsSum + r.GSTAmount + r.AirportCharges + platformAmount - r.DiscountAmount);
+        var total = Round(r.BaseFare + r.DriverAllowance + addOnsSum + r.GSTAmount + platformAmount - r.DiscountAmount);
         if (total <= 0)
             return ("TotalFare must be greater than zero.", "INVALID_TOTAL_FARE");
         if (Math.Abs(total - Round(r.TotalFare)) > Tolerance)

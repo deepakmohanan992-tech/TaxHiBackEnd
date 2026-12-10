@@ -114,7 +114,7 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             parameters.Add("AddOns", addOns, DbType.Xml);
             parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
             parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
-            parameters.Add("AirportCharges", request.AirportCharges, DbType.Decimal);
+            parameters.Add("AirportCharges", 0, DbType.Decimal);
 
             var command = new CommandDefinition(
                 "USP_SaveBookingPayment",
