@@ -12,9 +12,9 @@ public interface ILookupRepository
         int? vendorId = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Active local packages the vendor offers, ordered by SortOrder.</summary>
-    Task<IReadOnlyList<SelectedItems>> GetLocalPackagesAsync(
-        int vendorId,
+    /// <summary>Active vehicle categories among <paramref name="vehicleCategoryIds"/>, with their seating capacity.</summary>
+    Task<IReadOnlyList<VehicleCategoryOption>> GetVehicleCategoriesAsync(
+        IReadOnlyCollection<int> vehicleCategoryIds,
         CancellationToken cancellationToken = default);
 
     /// <summary>The vendor from dbo.TransportVendorMaster, or null when no vendor has this id.</summary>

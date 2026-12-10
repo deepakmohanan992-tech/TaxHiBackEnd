@@ -4,13 +4,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TaxHi.Application.Enums;
 using TaxHi.Application.Models;
-using TaxHi.Application.Repositories;
 using TaxHi.Application.Services;
 
 namespace TaxHi.Api.Controllers;
 
 [ApiController]
 [Route("api/lookup")]
+public sealed class LookupController(IVehicleFilterOptionsService filterOptionsService, IUserContext userContext, IVendorService vendorService) : ControllerBase
+{
 public sealed class LookupController(
     ILookupRepository lookupRepository,
     IUserContext userContext,
@@ -35,11 +36,40 @@ public sealed class LookupController(
         return StatusCode(response.StatusCode, response);
     }
 
+    // Vehicle types / seating capacity filter options.
+    // Without a listing query (no pickup and drop) they are the vendor's full lists, exactly as before.
+    // With one (the same fields as POST api/search/availableCabListing, as query string on GET or as body on POST)
+    // they are limited to the vehicles that query lists: vehicle types ignore the VehicleType filter and seating
+    // capacities ignore the Seats filter, every other filter applies. Response shape, codes and order are unchanged.
     [HttpGet("vehicleTypes")]
-    public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetVehicleTypes(
+    public Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetVehicleTypes(
+        [FromQuery] AvailableCabListingRequestDto? listingRequest,
+        CancellationToken cancellationToken) =>
+        VehicleTypesAsync(listingRequest, cancellationToken);
+
+    [HttpPost("vehicleTypes")]
+    public Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetVehicleTypesForListing(
+        [FromBody] AvailableCabListingRequestDto? listingRequest,
+        CancellationToken cancellationToken) =>
+        VehicleTypesAsync(listingRequest, cancellationToken);
+
+    [HttpGet("seatingCapacity")]
+    public Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetSeatingCapacity(
+        [FromQuery] AvailableCabListingRequestDto? listingRequest,
+        CancellationToken cancellationToken) =>
+        SeatingCapacityAsync(listingRequest, cancellationToken);
+
+    [HttpPost("seatingCapacity")]
+    public Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetSeatingCapacityForListing(
+        [FromBody] AvailableCabListingRequestDto? listingRequest,
+        CancellationToken cancellationToken) =>
+        SeatingCapacityAsync(listingRequest, cancellationToken);
+
+    private async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> VehicleTypesAsync(
+        AvailableCabListingRequestDto? listingRequest,
         CancellationToken cancellationToken)
     {
-        var vehicleTypes = await lookupRepository.GetVehicleTypesAsync(userContext.VendorId, cancellationToken);
+        var vehicleTypes = await filterOptionsService.GetVehicleTypesAsync(userContext.VendorId, listingRequest, cancellationToken) ?? [];
 
         if (vehicleTypes.Count == 0)
         {
@@ -62,11 +92,11 @@ public sealed class LookupController(
         });
     }
 
-    [HttpGet("seatingCapacity")]
-    public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetSeatingCapacity(
+    private async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> SeatingCapacityAsync(
+        AvailableCabListingRequestDto? listingRequest,
         CancellationToken cancellationToken)
     {
-        var seatingCapacity = await lookupRepository.GetSeatingCapacityAsync(userContext.VendorId, cancellationToken);
+        var seatingCapacity = await filterOptionsService.GetSeatingCapacityAsync(userContext.VendorId, listingRequest, cancellationToken) ?? [];
 
         if (seatingCapacity.Count == 0)
         {

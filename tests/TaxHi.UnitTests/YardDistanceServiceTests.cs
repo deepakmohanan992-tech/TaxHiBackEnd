@@ -39,7 +39,7 @@ public class YardDistanceServiceTests
     [InlineData("Oneway", 150)]
     [InlineData("Oneway", 200)]
     [InlineData("Airport", 150)]
-    public async Task Yard_to_drop_is_measured_when_part_of_the_way_back_is_charged(string mode, int algorithm)
+    public async Task Drop_to_yard_is_measured_when_part_of_the_way_back_is_charged(string mode, int algorithm)
     {
         var route = new FakeRoute();
         var result = await Create(route, new VendorYard { YardId = 1, Latitude = 9.9m, Longitude = 76.2m })
@@ -47,13 +47,14 @@ public class YardDistanceServiceTests
 
         Assert.Equal(new YardDistance(1, 10m, 40m), Assert.Single(result));
         Assert.Equal(2, route.Calls);
-        Assert.Contains(route.Lookups, l => l.To == (10.50m, 76.60m));
+        Assert.Contains(route.Lookups, l => l.From == (10.50m, 76.60m) && l.To == (9.9m, 76.2m)); // drop -> yard
+        Assert.Contains(route.Lookups, l => l.From == (9.9m, 76.2m) && l.To == (9.99m, 76.30m)); // yard -> pickup
     }
 
     [Theory]
     [InlineData(150)]
     [InlineData(200)]
-    public async Task Round_trip_never_measures_yard_to_drop(int algorithm)
+    public async Task Round_trip_never_measures_drop_to_yard(int algorithm)
     {
         var route = new FakeRoute();
         var result = await Create(route, new VendorYard { YardId = 1, Latitude = 9.9m, Longitude = 76.2m })

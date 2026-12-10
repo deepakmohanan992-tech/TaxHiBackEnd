@@ -10,9 +10,7 @@ namespace TaxHi.Api.Controllers;
 public sealed class SearchController(
     ISearchRepository searchRepository,
     IAirportTerminalService airportTerminalService,
-    IRouteDistanceService routeDistanceService,
-    IYardDistanceService yardDistanceService,
-    ITripContextService tripContextService,
+    IAvailableCabListingService cabListingService,
     IUserContext userContext) : ControllerBase
 {
     [HttpPost("locations")]
@@ -89,28 +87,22 @@ public sealed class SearchController(
         return StatusCode(response.StatusCode, response);
     }
 
-    private BadRequestObjectResult TripModeError(string message, string errorCode) =>
-        BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
-        {
-            Success = false,
-            StatusCode = StatusCodes.Status400BadRequest,
-            Message = message,
-            ErrorCode = errorCode
-        });
-
     [HttpPost("availableCabListing")]
     public async Task<ActionResult<CommonResponse<PagedResult<AvailableCabListing>>>> GetAvailableCabListing(
         [FromBody] AvailableCabListingRequestDto request,
         CancellationToken cancellationToken)
     {
-        if (request.CurrentPage < 1)
+        // Validation, distance, trip mode and the listing procedure live in AvailableCabListingService
+        // (shared with the lookup filter options); its errors are the same 400 responses as before.
+        var outcome = await cabListingService.GetAsync(request, cancellationToken);
+        if (!outcome.Succeeded)
         {
             return BadRequest(new CommonResponse<PagedResult<AvailableCabListing>>
             {
                 Success = false,
                 StatusCode = StatusCodes.Status400BadRequest,
-                Message = "CurrentPage must be greater than zero.",
-                ErrorCode = "INVALID_CURRENT_PAGE"
+                Message = outcome.ErrorMessage!,
+                ErrorCode = outcome.ErrorCode
             });
         }
 

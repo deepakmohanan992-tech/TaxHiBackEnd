@@ -51,6 +51,8 @@ public static class DependencyInjection
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
         services.AddScoped<ITripContextService, TripContextService>();
+        services.AddScoped<IAvailableCabListingService, AvailableCabListingService>();
+        services.AddScoped<IVehicleFilterOptionsService, VehicleFilterOptionsService>();
         services.AddScoped<IBookingRouteRepository, BookingRouteRepository>();
         services.AddScoped<IBookingPackageRepository, BookingPackageRepository>();
         // OTP SMS via Chatico (reads the ChaticoSms section of appsettings.json). Default HttpClient logging is removed so the request URL (which carries the credentials) is never logged.
