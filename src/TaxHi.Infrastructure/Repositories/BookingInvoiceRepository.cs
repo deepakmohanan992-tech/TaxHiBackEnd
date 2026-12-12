@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Repositories;
+using TaxHi.Infrastructure.Common;
 
 namespace TaxHi.Infrastructure.Repositories;
 
@@ -44,12 +45,13 @@ public sealed class BookingInvoiceRepository(IDbConnection connection) : IBookin
 
     public async Task SaveInvoicePathAsync(long bookingId, string invoiceFilePath, CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_SaveBookingInvoicePath",
-            new { BookingId = (int)bookingId, InvoiceFilePath = invoiceFilePath },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-
-        await connection.ExecuteAsync(command);
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_SaveBookingInvoicePath",
+                new { BookingId = (int)bookingId, InvoiceFilePath = invoiceFilePath },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 }

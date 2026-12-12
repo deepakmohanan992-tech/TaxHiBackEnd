@@ -20,6 +20,10 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
 
 
 
+    // Not wrapped in a client transaction: USP_SaveBookingPayment owns its transaction (with the per-vehicle
+    // lock) and, for a repeated ClientRequestId, rolls back in its CATCH block and then returns the existing
+    // booking. Inside an outer transaction that idempotent path would fail with error 266, so the procedure's
+    // own BEGIN/COMMIT/ROLLBACK stays in charge; any failure there is already rolled back server-side.
     public async Task<SaveBookingPaymentResponse> SaveBookingPaymentAsync(
         SaveBookingPaymentRequest request,
         int userId,
@@ -28,154 +32,136 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         string tripCode,
         CancellationToken cancellationToken = default)
     {
-        try
+        var addOns = request.AddOns is { Count: > 0 }
+            ? new XElement("AddOns", request.AddOns.Select(addOn =>
+                new XElement("AddOn",
+                    new XElement("AddOnId", addOn.AddOnId),
+                    new XElement("AddOnName", addOn.AddOnName),
+                    new XElement("PriceType", addOn.PriceType),
+                    new XElement("UnitPrice", addOn.UnitPrice),
+                    new XElement("CalculatedAmount", addOn.CalculatedAmount)
+                ))).ToString(SaveOptions.DisableFormatting)
+            : null;
+
+        var parameters = new DynamicParameters();
+
+        parameters.Add("ClientRequestId", request.ClientRequestId, DbType.Guid);
+
+        // BIGINT in SQL Server
+        parameters.Add("UserId", (long)userId, DbType.Int64);
+
+        parameters.Add("Name", request.Name.Trim(), DbType.String);
+        parameters.Add("PhoneNumber", request.PhoneNumber.Trim(), DbType.String);
+        parameters.Add("Email", request.Email.Trim(), DbType.String);
+        parameters.Add("AlternateEmail", request.AlternateEmail, DbType.String);
+        parameters.Add("HasGST", request.HasGST, DbType.Boolean);
+
+        parameters.Add(
+            "GSTNumber",
+            request.HasGST ? request.GSTNumber?.Trim().ToUpperInvariant() : null,
+            DbType.String);
+
+        parameters.Add(
+            "GSTCompanyName",
+            request.HasGST ? request.GSTCompanyName?.Trim() : null,
+            DbType.String);
+
+        parameters.Add("TripType", request.TripType.Trim(), DbType.String);
+        parameters.Add("FromCityId", request.FromCityId, DbType.Int32);
+        parameters.Add("ToCityId", request.ToCityId, DbType.Int32);
+        parameters.Add("Route", request.Route, DbType.String);
+
+        parameters.Add("PickupDateTime", request.PickupDateTime, DbType.DateTime2);
+
+        parameters.Add(
+            "ReturnDateTime",
+            request.ReturnDateTime ?? request.PickupDateTime,
+            DbType.DateTime2);
+
+        parameters.Add(
+            "DropDate",
+            request.DropDate?.ToDateTime(TimeOnly.MinValue),
+            DbType.Date);
+
+        parameters.Add("PickupLocation", request.PickupLocation.Trim(), DbType.String);
+        parameters.Add("DropLocation", request.DropLocation.Trim(), DbType.String);
+        parameters.Add("VendorId", request.VendorId, DbType.Int32);
+        parameters.Add("VehicleId", request.VehicleId, DbType.Int32);
+        parameters.Add("VehicleDetailsId", request.VehicleDetailsId, DbType.Int32);
+        parameters.Add("VehicleCategoryId", request.VehicleCategoryId, DbType.Int32);
+        parameters.Add("VehicleBrandId", request.VehicleBrandId, DbType.Int32);
+        parameters.Add("VehicleName", request.VehicleName.Trim(), DbType.String);
+        parameters.Add("FuelType", request.FuelType, DbType.String);
+        parameters.Add("PaymentOption", request.PaymentOption, DbType.String);
+
+        parameters.Add(
+            "CouponCode",
+            string.IsNullOrWhiteSpace(request.CouponCode)
+                ? null
+                : request.CouponCode.Trim(),
+            DbType.String);
+
+        parameters.Add("DiscountAmount", request.DiscountAmount, DbType.Decimal);
+        parameters.Add("BaseFare", request.BaseFare, DbType.Decimal);
+        parameters.Add("DriverAllowance", request.DriverAllowance, DbType.Decimal);
+        parameters.Add("AddOnsTotalAmount", request.AddOnsTotalAmount, DbType.Decimal);
+        parameters.Add("GSTAmount", request.GSTAmount, DbType.Decimal);
+        // Saved as received from the listing flow (already validated by the service); never recalculated.
+        parameters.Add("PlatformAmount", Math.Round(request.PlatformAmount, 2, MidpointRounding.AwayFromZero), DbType.Decimal);
+        parameters.Add("TotalFare", amounts.TotalFare, DbType.Decimal);
+        parameters.Add("PayableNowAmount", amounts.PayableNowAmount, DbType.Decimal);
+        parameters.Add("BalancePayableAmount", amounts.BalancePayableAmount, DbType.Decimal);
+        parameters.Add("BookingNo", bookingNo, DbType.String);
+        parameters.Add("TripCode", tripCode, DbType.AnsiString, size: 50);
+        parameters.Add("AddOns", addOns, DbType.Xml);
+        parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
+        parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
+        parameters.Add("AirportCharges", 0, DbType.Decimal);
+
+        var command = new CommandDefinition(
+            "USP_SaveBookingPayment",
+            parameters,
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken);
+
+        // Retry handling
+        for (var attempt = 1; ; attempt++)
         {
-            var addOns = request.AddOns is { Count: > 0 }
-                ? new XElement("AddOns", request.AddOns.Select(addOn =>
-                    new XElement("AddOn",
-                        new XElement("AddOnId", addOn.AddOnId),
-                        new XElement("AddOnName", addOn.AddOnName),
-                        new XElement("PriceType", addOn.PriceType),
-                        new XElement("UnitPrice", addOn.UnitPrice),
-                        new XElement("CalculatedAmount", addOn.CalculatedAmount)
-                    ))).ToString(SaveOptions.DisableFormatting)
-                : null;
-
-            var parameters = new DynamicParameters();
-
-            parameters.Add("ClientRequestId", request.ClientRequestId, DbType.Guid);
-
-            // BIGINT in SQL Server
-            parameters.Add("UserId", (long)userId, DbType.Int64);
-
-            parameters.Add("Name", request.Name.Trim(), DbType.String);
-            parameters.Add("PhoneNumber", request.PhoneNumber.Trim(), DbType.String);
-            parameters.Add("Email", request.Email.Trim(), DbType.String);
-            parameters.Add("AlternateEmail", request.AlternateEmail, DbType.String);
-            parameters.Add("HasGST", request.HasGST, DbType.Boolean);
-
-            parameters.Add(
-                "GSTNumber",
-                request.HasGST ? request.GSTNumber?.Trim().ToUpperInvariant() : null,
-                DbType.String);
-
-            parameters.Add(
-                "GSTCompanyName",
-                request.HasGST ? request.GSTCompanyName?.Trim() : null,
-                DbType.String);
-
-            parameters.Add("TripType", request.TripType.Trim(), DbType.String);
-            parameters.Add("FromCityId", request.FromCityId, DbType.Int32);
-            parameters.Add("ToCityId", request.ToCityId, DbType.Int32);
-            parameters.Add("Route", request.Route, DbType.String);
-
-            parameters.Add("PickupDateTime", request.PickupDateTime, DbType.DateTime2);
-
-            parameters.Add(
-                "ReturnDateTime",
-                request.ReturnDateTime ?? request.PickupDateTime,
-                DbType.DateTime2);
-
-            parameters.Add(
-                "DropDate",
-                request.DropDate?.ToDateTime(TimeOnly.MinValue),
-                DbType.Date);
-
-            parameters.Add("PickupLocation", request.PickupLocation.Trim(), DbType.String);
-            parameters.Add("DropLocation", request.DropLocation.Trim(), DbType.String);
-            parameters.Add("VendorId", request.VendorId, DbType.Int32);
-            parameters.Add("VehicleId", request.VehicleId, DbType.Int32);
-            parameters.Add("VehicleDetailsId", request.VehicleDetailsId, DbType.Int32);
-            parameters.Add("VehicleCategoryId", request.VehicleCategoryId, DbType.Int32);
-            parameters.Add("VehicleBrandId", request.VehicleBrandId, DbType.Int32);
-            parameters.Add("VehicleName", request.VehicleName.Trim(), DbType.String);
-            parameters.Add("FuelType", request.FuelType, DbType.String);
-            parameters.Add("PaymentOption", request.PaymentOption, DbType.String);
-
-            parameters.Add(
-                "CouponCode",
-                string.IsNullOrWhiteSpace(request.CouponCode)
-                    ? null
-                    : request.CouponCode.Trim(),
-                DbType.String);
-
-            parameters.Add("DiscountAmount", request.DiscountAmount, DbType.Decimal);
-            parameters.Add("BaseFare", request.BaseFare, DbType.Decimal);
-            parameters.Add("DriverAllowance", request.DriverAllowance, DbType.Decimal);
-            parameters.Add("AddOnsTotalAmount", request.AddOnsTotalAmount, DbType.Decimal);
-            parameters.Add("GSTAmount", request.GSTAmount, DbType.Decimal);
-            // Saved as received from the listing flow (already validated by the service); never recalculated.
-            parameters.Add("PlatformAmount", Math.Round(request.PlatformAmount, 2, MidpointRounding.AwayFromZero), DbType.Decimal);
-            parameters.Add("TotalFare", amounts.TotalFare, DbType.Decimal);
-            parameters.Add("PayableNowAmount", amounts.PayableNowAmount, DbType.Decimal);
-            parameters.Add("BalancePayableAmount", amounts.BalancePayableAmount, DbType.Decimal);
-            parameters.Add("BookingNo", bookingNo, DbType.String);
-            parameters.Add("TripCode", tripCode, DbType.AnsiString, size: 50);
-            parameters.Add("AddOns", addOns, DbType.Xml);
-            parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
-            parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
-            parameters.Add("AirportCharges", 0, DbType.Decimal);
-
-            var command = new CommandDefinition(
-                "USP_SaveBookingPayment",
-                parameters,
-                commandType: CommandType.StoredProcedure,
-                cancellationToken: cancellationToken);
-
-            // Retry handling
-            for (var attempt = 1; ; attempt++)
+            try
             {
-                try
-                {
-                    return await connection.QuerySingleAsync<SaveBookingPaymentResponse>(
-                        command);
-                }
-                catch (SqlException ex) when (
-                    ex.Number == 1205 &&
-                    attempt < MaxDeadlockAttempts)
-                {
-                    await Task.Delay(
-                        Random.Shared.Next(20, 80) * attempt,
-                        cancellationToken);
-                }
-                catch (SqlException ex) when (
-                    ex.Number == 50007 &&
-                    attempt < MaxBookingNoAttempts)
-                {
-                    parameters.Add(
-                        "TripCode",
-                        GetTripCode(),
-                        DbType.AnsiString,
-                        size: 50);
-                }
-                catch (SqlException ex) when (
-                    (ex.Number is 2601 or 2627) &&
-                    ex.Message.Contains(
-                        "BookingNo",
-                        StringComparison.OrdinalIgnoreCase) &&
-                    attempt < MaxBookingNoAttempts)
-                {
-                    parameters.Add(
-                        "BookingNo",
-                        GenerateBookingNo(),
-                        DbType.String);
-                }
+                return await connection.QuerySingleAsync<SaveBookingPaymentResponse>(
+                    command);
             }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (SqlException ex)
-        {
-           
-
-            throw;
-        }
-        catch (Exception ex)
-        {
-           
-            throw;
+            catch (SqlException ex) when (
+                ex.Number == 1205 &&
+                attempt < MaxDeadlockAttempts)
+            {
+                await Task.Delay(
+                    Random.Shared.Next(20, 80) * attempt,
+                    cancellationToken);
+            }
+            catch (SqlException ex) when (
+                ex.Number == 50007 &&
+                attempt < MaxBookingNoAttempts)
+            {
+                parameters.Add(
+                    "TripCode",
+                    GetTripCode(),
+                    DbType.AnsiString,
+                    size: 50);
+            }
+            catch (SqlException ex) when (
+                (ex.Number is 2601 or 2627) &&
+                ex.Message.Contains(
+                    "BookingNo",
+                    StringComparison.OrdinalIgnoreCase) &&
+                attempt < MaxBookingNoAttempts)
+            {
+                parameters.Add(
+                    "BookingNo",
+                    GenerateBookingNo(),
+                    DbType.String);
+            }
         }
     }
 
@@ -265,8 +251,11 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         parameters.Add("BookingPaymentId", bookingPaymentId, DbType.Int64);
         parameters.Add("GatewayOrderId", gatewayOrderId, DbType.AnsiString, size: 64);
 
-        return await connection.QuerySingleAsync<string>(new CommandDefinition(
-            "USP_SetBookingPaymentGatewayOrder", parameters, commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken));
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleAsync<string>(new CommandDefinition(
+                "USP_SetBookingPaymentGatewayOrder", parameters, transaction: transaction,
+                commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public Task<GatewayPaymentResult> ConfirmGatewayPaymentAsync(
@@ -297,12 +286,14 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
 
     public async Task<int> ExpireLapsedHoldsAsync(int graceMinutes, int batchSize, CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_ExpireBookingHolds",
-            new { GraceMinutes = graceMinutes, BatchSize = batchSize },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        return await connection.QuerySingleAsync<int>(command);
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleAsync<int>(new CommandDefinition(
+                "USP_ExpireBookingHolds",
+                new { GraceMinutes = graceMinutes, BatchSize = batchSize },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<RazorpayWebhookEventStatus?> GetRazorpayWebhookStatusAsync(
@@ -341,14 +332,17 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
     private async Task<GatewayPaymentResult> RunGatewayProcedureAsync(
         string procedure, DynamicParameters parameters, CancellationToken cancellationToken)
     {
-        var command = new CommandDefinition(procedure, parameters, commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-
+        // One transaction per attempt: a deadlock victim's transaction is already rolled back by SQL Server,
+        // so each retry starts clean.
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await connection.QuerySingleAsync<GatewayPaymentResult>(command);
+                return await connection.ExecuteInTransactionAsync(transaction =>
+                    connection.QuerySingleAsync<GatewayPaymentResult>(new CommandDefinition(
+                        procedure, parameters, transaction: transaction,
+                        commandType: CommandType.StoredProcedure, cancellationToken: cancellationToken)),
+                    cancellationToken);
             }
             catch (SqlException ex) when (ex.Number == 1205 && attempt < MaxDeadlockAttempts)
             {
@@ -382,11 +376,14 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         parameters.Add("Reason", reason, DbType.String);
         parameters.Add("Remarks", remarks, DbType.String);
 
-        return await connection.QuerySingleAsync<BookingCancellationResult>(new CommandDefinition(
-            "USP_CancelBooking",
-            parameters,
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken));
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleAsync<BookingCancellationResult>(new CommandDefinition(
+                "USP_CancelBooking",
+                parameters,
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     private const string TripCodeAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

@@ -3,11 +3,15 @@ using Microsoft.Extensions.Logging;
 using System.Data;
 using TaxHi.Application.Models.Authentication;
 using TaxHi.Application.Repositories;
+using TaxHi.Infrastructure.Common;
 
 namespace TaxHi.Infrastructure.Repositories;
 
 public sealed class AuthenticationRepository(IDbConnection connection) : IAuthenticationRepository
 {
+    // Not wrapped in a client transaction: USP_CreateOTP owns its transaction and, on the cooldown path, runs
+    // ROLLBACK and then still returns a result row. Inside an outer transaction that path would fail with
+    // error 266 instead of returning "not accepted", so the procedure's own BEGIN/COMMIT/ROLLBACK stays in charge.
     public async Task<OtpCreateResult> CreateOtpAsync(
         string mobileNumber,
         string purpose,
@@ -31,12 +35,14 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         string otpHash,
         CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_VerifyOTP",
-            new { MobileNumber = mobileNumber, Purpose = purpose, OtpHash = otpHash },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        return await connection.QuerySingleAsync<OtpVerificationResult>(command);
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleAsync<OtpVerificationResult>(new CommandDefinition(
+                "USP_VerifyOTP",
+                new { MobileNumber = mobileNumber, Purpose = purpose, OtpHash = otpHash },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, int? vendorId, CancellationToken cancellationToken = default)
@@ -44,12 +50,14 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         var parameters = new DynamicParameters();
         parameters.Add("MobileNumber", mobileNumber);
         parameters.Add("VendorId", vendorId, DbType.Int32);
-        var command = new CommandDefinition(
-            "USP_RegisterOrGetUser",
-            parameters,
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        return await connection.QuerySingleAsync<UserInfoDto>(command);
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleAsync<UserInfoDto>(new CommandDefinition(
+                "USP_RegisterOrGetUser",
+                parameters,
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, int? vendorId, CancellationToken cancellationToken = default)
@@ -57,12 +65,14 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         var parameters = new DynamicParameters();
         parameters.Add("MobileNumber", mobileNumber);
         parameters.Add("VendorId", vendorId, DbType.Int32);
-        var command = new CommandDefinition(
-            "USP_RegisterOrGetUser",
-            parameters,
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        return await connection.QuerySingleOrDefaultAsync<UserInfoDto>(command);
+        return await connection.ExecuteInTransactionAsync(transaction =>
+            connection.QuerySingleOrDefaultAsync<UserInfoDto>(new CommandDefinition(
+                "USP_RegisterOrGetUser",
+                parameters,
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<UserInfoDto?> GetAuthUserDetailsAsync(long? userId, string? mobileNumber, CancellationToken cancellationToken = default)
@@ -79,33 +89,25 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         long userId,
         CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var command = new CommandDefinition(
-                "usp_GetUserById",
-                new { UserId = userId },
-                commandType: CommandType.StoredProcedure,
-                cancellationToken: cancellationToken);
+        var command = new CommandDefinition(
+            "usp_GetUserById",
+            new { UserId = userId },
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken);
 
-            return await connection.QuerySingleOrDefaultAsync<UserInfoDto>(command);
-        }
-        catch (Exception ex)
-        {
-            // Log the exception
-            
-
-            throw;
-        }
+        return await connection.QuerySingleOrDefaultAsync<UserInfoDto>(command);
     }
 
     public async Task SaveRefreshTokenAsync(long userId, string tokenHash, DateTime expires, CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_SaveRefreshToken",
-            new { UserId = userId, TokenHash = tokenHash, Expires = expires },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        await connection.ExecuteAsync(command);
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_SaveRefreshToken",
+                new { UserId = userId, TokenHash = tokenHash, Expires = expires },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<RefreshTokenRecord?> ValidateRefreshTokenAsync(string tokenHash, CancellationToken cancellationToken = default)
@@ -130,12 +132,14 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
 
     public async Task RevokeRefreshTokenAsync(string tokenHash, CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_RevokeRefreshToken",
-            new { TokenHash = tokenHash },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        await connection.ExecuteAsync(command);
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_RevokeRefreshToken",
+                new { TokenHash = tokenHash },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<GuestBookingRecord?> GetGuestBookingAsync(string bookingReference, string mobileNumber, CancellationToken cancellationToken = default)
@@ -150,12 +154,14 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
 
     public async Task SaveBookingAccessTokenAsync(long bookingId, string tokenHash, DateTime expires, CancellationToken cancellationToken = default)
     {
-        var command = new CommandDefinition(
-            "USP_CreateBookingAccessToken",
-            new { BookingId = bookingId, TokenHash = tokenHash, Expires = expires },
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken);
-        await connection.ExecuteAsync(command);
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_CreateBookingAccessToken",
+                new { BookingId = bookingId, TokenHash = tokenHash, Expires = expires },
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 
     public async Task<bool> ValidateBookingAccessTokenAsync(string bookingReference, string tokenHash, CancellationToken cancellationToken = default)
@@ -168,6 +174,9 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         return await connection.ExecuteScalarAsync<bool>(command);
     }
 
+    // Not wrapped in a client transaction: USP_CancelGuestBookingWithOTP owns its transaction and runs ROLLBACK
+    // before returning its OTP_NOT_FOUND / OTP_EXPIRED / BOOKING_NOT_FOUND ... result rows. Inside an outer
+    // transaction those paths would fail with error 266, so the procedure keeps managing its own rollback.
     public async Task<GuestCancellationResult> CancelGuestBookingWithOtpAsync(
         string bookingReference,
         string mobileNumber,

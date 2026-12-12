@@ -38,10 +38,13 @@ public sealed class ApiAuditRepository(IDbConnection connection, IConfiguration 
         p.Add("StackTrace", record.StackTrace, DbType.String);
         p.Add("Environment", record.Environment, DbType.AnsiString, size: 30);
 
-        await connection.ExecuteAsync(new CommandDefinition(
-            "USP_InsertTaxHiBETransactionAudit", p,
-            commandType: CommandType.StoredProcedure,
-            commandTimeout: AuditSettings.WriteTimeoutSeconds(configuration),
-            cancellationToken: cancellationToken));
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_InsertTaxHiBETransactionAudit", p,
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                commandTimeout: AuditSettings.WriteTimeoutSeconds(configuration),
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 }
