@@ -19,6 +19,12 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
     public int Seats { get; init; } = -1;
     public int? Recommended { get; init; }
 
+    /// <summary>Optional fuel type filter (FuelTypeMaster.FuelTypeId). Omitted/null lists every fuel type.</summary>
+    public int? FuelTypeId { get; init; }
+
+    /// <summary>Optional AC filter (vehicle IsAC): true = AC only, false = Non-AC only, omitted/null = both.</summary>
+    public bool? IsAC { get; init; }
+
     /// <summary>Optional. When set, only that vehicle (TransportVendorVehilceDetails.VehicleDetailsId) is listed; omitted/null keeps the full listing.</summary>
     public int? VehicleDetailsId { get; init; }
 

@@ -96,6 +96,12 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         if (request.VehicleDetailsId.HasValue)
             parameters.Add("VehicleDetailsId", request.VehicleDetailsId, DbType.Int32);
 
+        // Fuel type / AC filters are only sent when chosen, so a request without them calls the procedure exactly as before.
+        if (request.FuelTypeId is > 0)
+            parameters.Add("FuelTypeId", request.FuelTypeId, DbType.Int32);
+        if (request.IsAC.HasValue)
+            parameters.Add("IsAC", request.IsAC, DbType.Boolean);
+
         // The trip-mode parameters are only sent for a trip mode, so a request without one calls the procedure
         // exactly as before (and keeps working until the updated procedure is deployed).
         if (trip is not null)
@@ -111,7 +117,7 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         }
 
         var command = new CommandDefinition(
-            commandText: "USP_GetAvailableCabListing",
+            commandText: "USP_GetAvailableCabListingTest",
             parameters: parameters,
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);
@@ -120,7 +126,11 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         var rows = (await resultSets.ReadAsync<AvailableCabListing>()).AsList();
         var pagination = await resultSets.ReadSingleOrDefaultAsync<PaginationMetadata>();
         foreach (var row in rows)
+        {
             row.VehicleImageURL = BuildImageUrl(row.VehicleImageURL);
+            row.FuelTypeOptions = ParseFuelTypeOptions(row.FuelTypeOptionList);
+            row.ACOptions = ParseAcOptions(row.ACOptionList);
+        }
 
         // Airport mode: third result set with the charge breakdown of the listed vehicles' brands.
         if (trip?.Mode == TripModes.Airport && !resultSets.IsConsumed)
@@ -151,6 +161,26 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         public string ChargeName { get; set; } = string.Empty;
         public decimal Amount { get; set; }
     }
+
+    /// <summary>'Id:Name|Id:Name' from the procedure (FuelTypeOptionList) to options; malformed parts are skipped.</summary>
+    internal static List<SelectedItems> ParseFuelTypeOptions(string? list) =>
+        (list ?? string.Empty)
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => part.Split(':', 2, StringSplitOptions.TrimEntries))
+            .Where(p => p.Length == 2 && int.TryParse(p[0], out var id) && id > 0 && p[1].Length > 0)
+            .Select(p => new SelectedItems { Id = int.Parse(p[0]), Value = p[1] })
+            .DistinctBy(o => o.Id)
+            .ToList();
+
+    /// <summary>'1|0' from the procedure (ACOptionList) to options: 1 = AC, 0 = Non-AC, AC first.</summary>
+    internal static List<SelectedItems> ParseAcOptions(string? list) =>
+        (list ?? string.Empty)
+            .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(v => v is "1" or "0")
+            .Distinct()
+            .OrderByDescending(v => v)
+            .Select(v => new SelectedItems { Id = v == "1" ? 1 : 0, Value = v == "1" ? "AC" : "Non-AC" })
+            .ToList();
 
     /// <summary>&lt;Yards&gt;&lt;Yard Id ToPickupKm ToDropKm/&gt;&lt;/Yards&gt;. A distance that is not known is left out, never written as 0.</summary>
     internal static string BuildYardDistancesXml(IReadOnlyList<YardDistance>? yardDistances) =>

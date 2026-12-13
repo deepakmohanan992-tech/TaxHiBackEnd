@@ -17,4 +17,7 @@ public interface IVehicleFilterOptionsService
         int? vendorId,
         AvailableCabListingRequestDto? listingRequest,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Fuel type filter options: the active fuel types of FuelTypeMaster.</summary>
+    Task<IReadOnlyList<SelectedItems>> GetFuelTypesAsync(CancellationToken cancellationToken = default);
 }

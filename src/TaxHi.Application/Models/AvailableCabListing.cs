@@ -11,6 +11,20 @@ public sealed class AvailableCabListing
     public int? VehicleCategoryId { get; set; }
     public int? VehicleBrandId { get; set; }
     public string? FuelType { get; init; }
+
+    /// <summary>The listed vehicle's fuel type (FuelTypeMaster.FuelTypeId) and AC configuration.</summary>
+    public int? FuelTypeId { get; init; }
+    public bool? IsAC { get; init; }
+
+    /// <summary>Fuel types available for this vendor + category (the card's "Select Fuel Type" options). Id = FuelTypeId.</summary>
+    public List<SelectedItems>? FuelTypeOptions { get; set; }
+
+    /// <summary>AC configurations available for this vendor + category. Id 1 = AC, 0 = Non-AC.</summary>
+    public List<SelectedItems>? ACOptions { get; set; }
+
+    /// <summary>Raw procedure columns ('Id:Name|...' and '1|0'); turned into the option lists by the repository.</summary>
+    [JsonIgnore] public string? FuelTypeOptionList { get; set; }
+    [JsonIgnore] public string? ACOptionList { get; set; }
     public string? VehicleImageURL { get; set; }
     public string? VehicleDescription { get; init; }
     public decimal? DiscountPercentage { get; init; }

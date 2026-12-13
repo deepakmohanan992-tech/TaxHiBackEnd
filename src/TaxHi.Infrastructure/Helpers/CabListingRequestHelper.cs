@@ -28,6 +28,8 @@ internal static class CabListingRequestHelper
         VehicleType = vehicleType,
         Seats = seats,
         Recommended = request.Recommended,
+        FuelTypeId = request.FuelTypeId,
+        IsAC = request.IsAC,
         VehicleDetailsId = request.VehicleDetailsId,
         Mode = request.Mode
     };

@@ -72,6 +72,17 @@ public sealed class LookupRepository(IDbConnection connection) : ILookupReposito
         return (await connection.QueryAsync<VehicleCategoryOption>(command)).AsList();
     }
 
+    public async Task<IReadOnlyList<SelectedItems>> GetFuelTypesAsync(CancellationToken cancellationToken = default)
+    {
+        // Active FuelTypeMaster rows (Id = FuelTypeId, Value = FuelTypeName); see database/USP_GetFuelTypes.sql.
+        var command = new CommandDefinition(
+            commandText: "USP_GetFuelTypes",
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken);
+
+        return (await connection.QueryAsync<SelectedItems>(command)).AsList();
+    }
+
     public async Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default)
     {
         var command = new CommandDefinition(

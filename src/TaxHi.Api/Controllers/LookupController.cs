@@ -104,6 +104,33 @@ public sealed class LookupController(IVehicleFilterOptionsService filterOptionsS
         });
     }
 
+    /// <summary>Fuel type filter options for the cab listing (FuelTypeMaster). Id is sent back as FuelTypeId.</summary>
+    [HttpGet("fuelTypes")]
+    public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetFuelTypes(CancellationToken cancellationToken)
+    {
+        var fuelTypes = await filterOptionsService.GetFuelTypesAsync(cancellationToken) ?? [];
+
+        if (fuelTypes.Count == 0)
+        {
+            return NotFound(new CommonResponse<IReadOnlyList<SelectedItems>>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status200OK,
+                Message = "No fuel types found.",
+                ErrorCode = "FUEL_TYPES_NOT_FOUND",
+                Data = fuelTypes
+            });
+        }
+
+        return Ok(new CommonResponse<IReadOnlyList<SelectedItems>>
+        {
+            Success = true,
+            StatusCode = StatusCodes.Status200OK,
+            Message = "Fuel types retrieved successfully.",
+            Data = fuelTypes
+        });
+    }
+
     [HttpGet("recommended")]
     public ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>> GetRecommended()
     {
