@@ -65,6 +65,8 @@ public sealed class AuthenticationRepository(IDbConnection connection) : IAuthen
         var parameters = new DynamicParameters();
         parameters.Add("MobileNumber", mobileNumber);
         parameters.Add("VendorId", vendorId, DbType.Int32);
+        parameters.Add("Name", string.IsNullOrWhiteSpace(name) ? null : name.Trim(), DbType.String, size: 200);
+        parameters.Add("Email", string.IsNullOrWhiteSpace(email) ? null : email.Trim(), DbType.String, size: 320);
         return await connection.ExecuteInTransactionAsync(transaction =>
             connection.QuerySingleOrDefaultAsync<UserInfoDto>(new CommandDefinition(
                 "USP_RegisterOrGetUser",
