@@ -48,7 +48,7 @@ public sealed class ApiAuditMiddleware
             return;
         }
 
-        var receivedAt = DateTime.UtcNow;
+        var receivedAt = DateTime.Now;
         var stopwatch = Stopwatch.StartNew();
         string? requestBody = null;
         try { requestBody = await ReadRequestBodyAsync(context.Request); }
