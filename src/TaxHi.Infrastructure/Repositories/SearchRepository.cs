@@ -141,6 +141,7 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             row.VehicleImageURL = BuildImageUrl(row.VehicleImageURL);
             row.FuelTypeOptions = ParseFuelTypeOptions(row.FuelTypeOptionList);
             row.ACOptions = ParseAcOptions(row.ACOptionList);
+            HidePackageUnlessApplied(row);
         }
 
         // Airport mode: third result set with the charge breakdown of the listed vehicles' brands.
@@ -163,6 +164,23 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             TotalPages = pagination?.TotalPages ?? (rows.Count == 0 ? 0 : 1),
             Keyword = keyword
         };
+    }
+
+    /// <summary>
+    /// Oneway / RoundTrip listings carry a PackageStatus. Only 'Applied' means a package is the base fare; for every other
+    /// status the package details are removed so the UI never shows a package that is not being charged (the procedure
+    /// already returns them empty; this keeps older procedure versions from leaking them).
+    /// </summary>
+    internal static void HidePackageUnlessApplied(AvailableCabListing row)
+    {
+        if (row.PackageStatus is null || string.Equals(row.PackageStatus, "Applied", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        row.LocalPackageId = null;
+        row.PackageName = null;
+        row.PackageHours = null;
+        row.PackageKms = null;
+        row.PackageRate = null;
     }
 
     private sealed class AirportChargeRow
