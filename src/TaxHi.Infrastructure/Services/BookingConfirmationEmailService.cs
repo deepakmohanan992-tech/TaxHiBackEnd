@@ -22,6 +22,7 @@ public sealed class BookingConfirmationEmailService(
     IBookingInvoiceService invoiceService,
     IBookingConfirmationSmsService smsService,
     IBookingConfirmationWhatsAppService whatsAppService,
+    IVendorBookingWhatsAppService vendorWhatsAppService,
     IConfiguration configuration,
     ILogger<BookingConfirmationEmailService> logger) : IBookingConfirmationEmailService
 {
@@ -109,7 +110,8 @@ public sealed class BookingConfirmationEmailService(
             SendOnceAsync(details, "customer", SendCustomerAsync, cancellationToken),
             SendOnceAsync(details, "vendor", SendVendorAsync, cancellationToken),
             SendSmsOnceAsync(details, cancellationToken),
-            SendWhatsAppOnceAsync(details, cancellationToken));
+            SendWhatsAppOnceAsync(details, cancellationToken),
+            SendVendorWhatsAppOnceAsync(details, cancellationToken));
     }
 
     /// <summary>
@@ -196,6 +198,35 @@ public sealed class BookingConfirmationEmailService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Booking confirmation WhatsApp step failed for booking {BookingId}.", d.BookingId);
+        }
+        finally
+        {
+            if (!sent) ClaimedSends.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>
+    /// The vendor's "new booking confirmed" WhatsApp message. Same rules as the customer one: it only runs from SendBookingConfirmationAsync
+    /// (after the booking became Confirmed), is claimed once per booking so a retried confirmation cannot send it twice, releases the claim when
+    /// it fails or is skipped, and never throws, so it cannot affect the booking or the other notifications.
+    /// </summary>
+    private async Task SendVendorWhatsAppOnceAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
+    {
+        var key = $"{d.BookingId}:vendorwhatsapp";
+        if (!ClaimedSends.TryAdd(key, 0))
+        {
+            logger.LogInformation("The vendor WhatsApp message for booking {BookingNo} is already sent or in progress; skipping.", d.BookingNo);
+            return;
+        }
+
+        var sent = false;
+        try
+        {
+            sent = await vendorWhatsAppService.SendBookingConfirmedAsync(d, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Vendor booking WhatsApp step failed for booking {BookingId}.", d.BookingId);
         }
         finally
         {
