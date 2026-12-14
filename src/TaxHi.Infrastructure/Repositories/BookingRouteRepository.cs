@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using TaxHi.Application.Models.Maps;
 using TaxHi.Application.Repositories;
+using TaxHi.Infrastructure.Common;
 
 namespace TaxHi.Infrastructure.Repositories;
 
@@ -21,10 +22,14 @@ public sealed class BookingRouteRepository(IDbConnection connection) : IBookingR
         parameters.Add("GoogleDurationMinutes", route.GoogleDurationMinutes, DbType.Int32);
         parameters.Add("EncodedPolyline", route.EncodedPolyline, DbType.String);
 
-        await connection.ExecuteAsync(new CommandDefinition(
-            "USP_SaveBookingRouteDetails",
-            parameters,
-            commandType: CommandType.StoredProcedure,
-            cancellationToken: cancellationToken));
+        // The procedure's existence check, UPDATE and fallback INSERT commit or roll back together.
+        await connection.ExecuteInTransactionAsync(transaction =>
+            connection.ExecuteAsync(new CommandDefinition(
+                "USP_SaveBookingRouteDetails",
+                parameters,
+                transaction: transaction,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken)),
+            cancellationToken);
     }
 }

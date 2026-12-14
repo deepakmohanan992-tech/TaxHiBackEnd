@@ -51,7 +51,7 @@ public sealed class SaveBookingPaymentRequest
     public decimal TotalFare { get; init; }
     public decimal PayableNowAmount { get; init; }
     public decimal BalancePayableAmount { get; init; }
-
+    public decimal AirportCharges { get; init; }
     public List<BookingAddOnDto>? AddOns { get; init; }
 
     // Optional Local package (Oneway / RoundTrip / Local). Only LocalPackageId is needed; everything else the client sends

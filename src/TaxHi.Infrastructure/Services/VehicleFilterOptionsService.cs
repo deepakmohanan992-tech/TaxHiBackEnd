@@ -66,6 +66,9 @@ public sealed class VehicleFilterOptionsService(
         return options;
     }
 
+    public Task<IReadOnlyList<SelectedItems>> GetFuelTypesAsync(CancellationToken cancellationToken = default) =>
+        lookupRepository.GetFuelTypesAsync(cancellationToken);
+
     /// <summary>
     /// The categories of the vehicles the listing query returns (empty when it lists none), or null when there is no
     /// usable listing query and the caller should fall back to the vendor-wide lookup.

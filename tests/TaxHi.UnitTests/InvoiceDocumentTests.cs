@@ -41,6 +41,17 @@ public class InvoiceDocumentTests
     public void Customer_invoice_renders_without_vehicle_image() =>
         Assert.True(IsPdf(new CustomerInvoiceDocument(Sample(), Config()).GeneratePdf()));
 
+    [Theory]
+    [InlineData("+91 98470 12345")]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void Customer_invoice_renders_with_or_without_vendor_phone(string? phone)
+    {
+        var data = Sample();
+        data.VendorPhone = phone;
+        Assert.True(IsPdf(new CustomerInvoiceDocument(data, Config()).GeneratePdf()));
+    }
+
     [Fact]
     public void Vendor_invoice_renders_and_survives_undecodable_image() =>
         Assert.True(IsPdf(new VendorInvoiceDocument(Sample(), Config(), vehicleImage: [1, 2, 3]).GeneratePdf()));

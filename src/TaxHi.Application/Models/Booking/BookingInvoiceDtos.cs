@@ -24,6 +24,8 @@ public sealed class BookingInvoiceDto
     public string VendorName { get; set; } = string.Empty;
     public string Website { get; set; } = string.Empty;
     public string VendorEmail { get; set; } = string.Empty;
+    /// <summary>Vendor phone from the vendor master (by the booking's VendorId); null/empty when not recorded.</summary>
+    public string? VendorPhone { get; set; }
 
 
     // Journey

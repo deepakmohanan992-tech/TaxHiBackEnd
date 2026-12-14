@@ -50,6 +50,7 @@ public static class DependencyInjection
         services.AddHttpClient<IGoogleMapsService, GoogleMapsService>();
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
+        services.AddScoped<IPickupWindowService, PickupWindowService>();
         services.AddScoped<ITripContextService, TripContextService>();
         services.AddScoped<IAvailableCabListingService, AvailableCabListingService>();
         services.AddScoped<IVehicleFilterOptionsService, VehicleFilterOptionsService>();
@@ -59,6 +60,7 @@ public static class DependencyInjection
         services.AddHttpClient<IOtpNotifier, ChaticoOtpNotifier>().RemoveAllLoggers();
         services.AddHttpClient<IBookingConfirmationSmsService, BookingConfirmationSmsService>().RemoveAllLoggers();
         services.AddHttpClient<IBookingConfirmationWhatsAppService, BookingConfirmationWhatsAppService>().RemoveAllLoggers();
+        services.AddHttpClient<IVendorBookingWhatsAppService, VendorBookingWhatsAppService>().RemoveAllLoggers();
         // Centralized API audit: the middleware only enqueues; a background writer persists (see database/ApiTransactionAudit.sql).
         services.AddSingleton<ApiAuditQueue>();
         services.AddSingleton<IApiAuditQueue>(sp => sp.GetRequiredService<ApiAuditQueue>());

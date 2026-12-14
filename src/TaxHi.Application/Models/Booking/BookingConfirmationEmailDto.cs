@@ -32,4 +32,5 @@ public sealed class BookingConfirmationEmailDto
     public string? GmailAppPassword { get; set; }
     public string? ReservationStaffEmail { get; set; }
     public string? ContactPersonEmail { get; set; }
+    public string? ContactPersonMobile { get; set; }
 }

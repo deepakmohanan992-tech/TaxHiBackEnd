@@ -11,6 +11,7 @@ public sealed class SearchController(
     ISearchRepository searchRepository,
     IAirportTerminalService airportTerminalService,
     IAvailableCabListingService cabListingService,
+    IPickupWindowService pickupWindowService,
     IUserContext userContext) : ControllerBase
 {
     [HttpPost("locations")]
@@ -85,6 +86,36 @@ public sealed class SearchController(
     {
         var response = await airportTerminalService.GetAirportTerminalsAsync(userContext.VendorId, request, cancellationToken);
         return StatusCode(response.StatusCode, response);
+    }
+
+    // Earliest pickup date/time for a pickup location, from its road distance to the vendor's nearest yard:
+    // under 150 km -> now + 6 hours; 150 km or more -> the date two days from today. The vendor comes from the
+    // vendorId query parameter through IUserContext, like the lookup endpoints.
+    [HttpGet("pickupWindow")]
+    public async Task<ActionResult<CommonResponse<PickupWindow>>> GetPickupWindow(
+        [FromQuery] decimal? pickupLatitude,
+        [FromQuery] decimal? pickupLongitude,
+        CancellationToken cancellationToken)
+    {
+        if (pickupLatitude is null or < -90 or > 90 || pickupLongitude is null or < -180 or > 180)
+        {
+            return BadRequest(new CommonResponse<PickupWindow>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status400BadRequest,
+                Message = "PickupLatitude (-90 to 90) and PickupLongitude (-180 to 180) are required.",
+                ErrorCode = "INVALID_PICKUP_COORDINATES"
+            });
+        }
+
+        var window = await pickupWindowService.GetPickupWindowAsync(userContext.VendorId, pickupLatitude.Value, pickupLongitude.Value, cancellationToken);
+        return Ok(new CommonResponse<PickupWindow>
+        {
+            Success = true,
+            StatusCode = StatusCodes.Status200OK,
+            Message = "Pickup window retrieved successfully.",
+            Data = window
+        });
     }
 
     [HttpPost("availableCabListing")]
