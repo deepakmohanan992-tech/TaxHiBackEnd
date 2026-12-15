@@ -147,6 +147,7 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             row.ACOptions = ParseAcOptions(row.ACOptionList);
             HidePackageUnlessApplied(row);
         }
+        AvailableCabListing.ApplyLocalJourneyKm(rows, request.Mode, km);
 
         // Airport mode: third result set with the charge breakdown of the listed vehicles' brands.
         if (trip?.Mode == TripModes.Airport && !resultSets.IsConsumed)

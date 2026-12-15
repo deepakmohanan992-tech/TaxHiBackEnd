@@ -43,39 +43,16 @@ public class BookingEngineStateServiceTests
     }
 
     [Fact]
-    public async Task Multi_state_vendor_allows_both_states_and_rejects_others()
+    public async Task Configured_states_do_not_restrict_locations()
     {
         var repo = new FakeStates(State(1, "Kerala"), State(1, "Tamil Nadu"));
-        var maps = new FakeMaps { ["kl"] = "Kerala", ["tn"] = "tamil  nadu", ["ka"] = "Karnataka" };
+        var maps = new FakeMaps { ["kl"] = "Kerala", ["ka"] = "Karnataka" };
         var service = Create(repo, maps);
 
-        Assert.Null(await service.ValidateLocationsAsync(1, [Loc("kl"), Loc("tn")]));
-        var rejected = await service.ValidateLocationsAsync(1, [Loc("kl"), Loc("ka")]);
-        Assert.Equal("STATE_NOT_ALLOWED", rejected!.Value.Code);
-        Assert.Contains("Kerala, Tamil Nadu", rejected.Value.Message);
-    }
-
-    [Fact]
-    public async Task Single_state_vendor_falls_back_to_bounds_without_place_id()
-    {
-        var service = Create(new FakeStates(State(1, "Kerala")));
-        Assert.Null(await service.ValidateLocationsAsync(1, [Loc(null, 10, 76)]));
-        Assert.Equal("STATE_NOT_ALLOWED", (await service.ValidateLocationsAsync(1, [Loc(null, 19, 72)]))!.Value.Code);
-    }
-
-    [Fact]
-    public async Task Place_state_wins_over_overlapping_bounds()
-    {
-        var maps = new FakeMaps { ["ka"] = "Karnataka" };
-        var result = await Create(new FakeStates(State(1, "Kerala")), maps).ValidateLocationsAsync(1, [Loc("ka", 10, 76)]);
-        Assert.Equal("STATE_NOT_ALLOWED", result!.Value.Code);
-    }
-
-    [Fact]
-    public async Task Unverifiable_location_is_rejected_for_restricted_vendor()
-    {
-        var result = await Create(new FakeStates(State(1, "Kerala", bounds: false))).ValidateLocationsAsync(1, [Loc(null, 10, 76)]);
-        Assert.Equal("LOCATION_STATE_UNVERIFIED", result!.Value.Code);
+        Assert.Null(await service.ValidateLocationsAsync(1, [Loc("kl"), Loc("ka")]));
+        Assert.Null(await service.ValidateLocationsAsync(1, [Loc(null, 19, 72)]));
+        Assert.Null(await Create(new FakeStates(State(1, "Kerala", bounds: false))).ValidateLocationsAsync(1, [Loc(null, 10, 76)]));
+        Assert.Equal(0, maps.Calls);
     }
 
     [Fact]
@@ -83,13 +60,13 @@ public class BookingEngineStateServiceTests
     {
         var maps = new FakeMaps { ["kl"] = "Kerala" };
         var service = Create(new FakeStates(State(1, "Kerala")), maps);
-        await service.ValidateLocationsAsync(1, [Loc("kl")]);
-        await service.ValidateLocationsAsync(1, [Loc("kl")]);
+        Assert.Equal("Kerala", await service.ResolveStateAsync(1, "kl", null, null));
+        Assert.Equal("Kerala", await service.ResolveStateAsync(1, "kl", null, null));
         Assert.Equal(1, maps.Calls);
     }
 
     [Fact]
-    public async Task Suggestions_are_filtered_only_when_states_exist()
+    public async Task Suggestions_are_never_filtered()
     {
         var suggestions = new List<PlaceSuggestionDto>
         {
@@ -97,8 +74,7 @@ public class BookingEngineStateServiceTests
             new() { PlaceId = "b", FormattedAddress = "Mysuru, Karnataka, India" }
         };
         Assert.Equal(2, (await Create(new FakeStates()).FilterSuggestionsAsync(1, suggestions)).Count);
-        var filtered = await Create(new FakeStates(State(1, "Kerala"))).FilterSuggestionsAsync(1, suggestions);
-        Assert.Equal("a", Assert.Single(filtered).PlaceId);
+        Assert.Equal(2, (await Create(new FakeStates(State(1, "Kerala"))).FilterSuggestionsAsync(1, suggestions)).Count);
     }
 
     [Fact]
@@ -118,7 +94,7 @@ public class BookingEngineStateServiceTests
         var repo = new FakeStates(State(1, "Kerala"));
         var service = Create(repo);
         await service.GetActiveStatesAsync(1);
-        await service.ValidateLocationsAsync(1, [Loc(null, 10, 76)]);
+        await service.GetActiveStatesAsync(1);
         Assert.Equal(1, repo.Reads);
 
         await service.GetActiveStatesAsync(2);

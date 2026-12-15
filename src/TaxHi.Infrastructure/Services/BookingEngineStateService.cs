@@ -64,42 +64,13 @@ public sealed class BookingEngineStateService(
 
     // ------------------------------------------------------------------ validation
 
-    public async Task<(string Message, string Code)?> ValidateLocationsAsync(
-        int? vendorId, IReadOnlyList<LocationToValidate> locations, CancellationToken cancellationToken = default)
-    {
-        var states = await GetActiveStatesAsync(vendorId, cancellationToken);
-        if (states.Count == 0) return null; // no configuration: existing behaviour
-
-        var allowed = string.Join(", ", states.Select(s => s.StateName));
-        foreach (var location in locations)
-        {
-            var inside = await IsInsideAsync(location, states, cancellationToken);
-            if (inside is null)
-                return ($"We could not confirm that {location.Label} is in {allowed}. Please pick the location from the suggestions.", "LOCATION_STATE_UNVERIFIED");
-            if (inside == false)
-                return ($"{location.Label} is outside this vendor's service area. Please choose a location in {allowed}.", "STATE_NOT_ALLOWED");
-        }
-
-        return null;
-    }
-
-    /// <summary>True/false when the location's state could be determined, null when it could not.</summary>
-    private async Task<bool?> IsInsideAsync(LocationToValidate location, IReadOnlyList<BookingEngineState> states, CancellationToken cancellationToken)
-    {
-        // Preferred: the state Google reports for the place, compared by name (exact, so neighbouring-state viewports cannot leak).
-        if (!string.IsNullOrWhiteSpace(location.PlaceId)
-            && await GetPlaceStateAsync(location.PlaceId.Trim(), cancellationToken) is { } stateName)
-        {
-            var normalized = Normalize(stateName);
-            return states.Any(s => Normalize(s.StateName) == normalized);
-        }
-
-        // Fallback: coordinates against the configured bounds.
-        if (location.Latitude is { } lat && location.Longitude is { } lng && states.Any(s => s.HasBounds))
-            return states.Any(s => s.Contains(lat, lng));
-
-        return null;
-    }
+    /// <summary>
+    /// Vendors may pick locations in any area: configured states no longer restrict pickup or drop locations,
+    /// so this never rejects. Kept so existing callers (search, booking, route) need no change.
+    /// </summary>
+    public Task<(string Message, string Code)?> ValidateLocationsAsync(
+        int? vendorId, IReadOnlyList<LocationToValidate> locations, CancellationToken cancellationToken = default) =>
+        Task.FromResult<(string Message, string Code)?>(null);
 
     public async Task<string?> ResolveStateAsync(
         int? vendorId, string? placeId, decimal? latitude, decimal? longitude, CancellationToken cancellationToken = default)
@@ -125,15 +96,10 @@ public sealed class BookingEngineStateService(
         return state;
     }
 
-    public async Task<IReadOnlyList<PlaceSuggestionDto>> FilterSuggestionsAsync(
-        int? vendorId, IReadOnlyList<PlaceSuggestionDto> suggestions, CancellationToken cancellationToken = default)
-    {
-        var states = await GetActiveStatesAsync(vendorId, cancellationToken);
-        if (states.Count == 0) return suggestions;
-
-        var names = states.Select(s => Normalize(s.StateName)).ToList();
-        return suggestions.Where(s => { var text = Normalize(s.FormattedAddress); return names.Any(text.Contains); }).ToList();
-    }
+    /// <summary>Suggestions are no longer limited to the vendor's configured states: every suggestion is returned.</summary>
+    public Task<IReadOnlyList<PlaceSuggestionDto>> FilterSuggestionsAsync(
+        int? vendorId, IReadOnlyList<PlaceSuggestionDto> suggestions, CancellationToken cancellationToken = default) =>
+        Task.FromResult(suggestions);
 
     // ------------------------------------------------------------------ helpers
 

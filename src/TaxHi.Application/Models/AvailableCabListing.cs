@@ -63,6 +63,23 @@ public sealed class AvailableCabListing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? FinalFare { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? HalfPayAmount { get; set; }
 
+    /// <summary>
+    /// Local mode: reports the pickup -> drop road distance the request was measured with (the same distance Oneway uses)
+    /// as CustomerJourneyKm and TotalCalculatedKm, so a Local listing carries both fields like the other trip modes. A Local
+    /// trip has no yard movement, so the two are equal. 0 means the pickup and drop are the same point or the distance
+    /// could not be measured. Informational only: the package fare does not depend on it. Rows of every other mode are
+    /// left untouched, and a value the procedure already returned is kept.
+    /// </summary>
+    public static void ApplyLocalJourneyKm(IEnumerable<AvailableCabListing> rows, string? mode, decimal km)
+    {
+        if (TripModes.Normalize(mode) != TripModes.Local || km < 0) return;
+        foreach (var row in rows)
+        {
+            row.CustomerJourneyKm ??= km;
+            row.TotalCalculatedKm ??= km;
+        }
+    }
+
     // Local-mode package fields. Null, and left out of the JSON, for every other listing.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? LocalPackageId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PackageName { get; set; }
