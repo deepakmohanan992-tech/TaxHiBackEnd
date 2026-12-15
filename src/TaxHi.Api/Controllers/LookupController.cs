@@ -21,7 +21,7 @@ public sealed class LookupController(
     public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetLocalPackages(
         CancellationToken cancellationToken)
     {
-        var response = await localPackageService.GetLocalPackagesAsync(26, cancellationToken);
+        var response = await localPackageService.GetLocalPackagesAsync(userContext.VendorId, cancellationToken);
         return StatusCode(response.StatusCode, response);
     }
 
