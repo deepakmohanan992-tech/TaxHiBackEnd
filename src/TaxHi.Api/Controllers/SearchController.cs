@@ -88,13 +88,19 @@ public sealed class SearchController(
         return StatusCode(response.StatusCode, response);
     }
 
-    // Earliest pickup date/time for a pickup location, from its road distance to the vendor's nearest yard:
-    // under 150 km -> now + 6 hours; 150 km or more -> the date two days from today. The vendor comes from the
-    // vendorId query parameter through IUserContext, like the lookup endpoints.
+    // Earliest pickup date/time for a trip. With active TaxhiBEPickupRules the trip's category decides the minimum advance
+    // hours (local within the rule's radius, outstation within the base state, interstate); otherwise, from the pickup's road
+    // distance to the vendor's nearest yard: under 100 km -> now + 6 hours; 100 km or more -> the date two days from today.
+    // Drop coordinates and place ids are optional and additive (place ids let the server tell the state of each location).
+    // The vendor comes from the vendorId query parameter through IUserContext, like the lookup endpoints.
     [HttpGet("pickupWindow")]
     public async Task<ActionResult<CommonResponse<PickupWindow>>> GetPickupWindow(
         [FromQuery] decimal? pickupLatitude,
         [FromQuery] decimal? pickupLongitude,
+        [FromQuery] string? pickupPlaceId,
+        [FromQuery] decimal? dropLatitude,
+        [FromQuery] decimal? dropLongitude,
+        [FromQuery] string? dropPlaceId,
         CancellationToken cancellationToken)
     {
         if (pickupLatitude is null or < -90 or > 90 || pickupLongitude is null or < -180 or > 180)
@@ -108,13 +114,48 @@ public sealed class SearchController(
             });
         }
 
-        var window = await pickupWindowService.GetPickupWindowAsync(userContext.VendorId, pickupLatitude.Value, pickupLongitude.Value, cancellationToken);
+        if (dropLatitude.HasValue != dropLongitude.HasValue || dropLatitude is < -90 or > 90 || dropLongitude is < -180 or > 180
+            || pickupPlaceId?.Length > 300 || dropPlaceId?.Length > 300)
+        {
+            return BadRequest(new CommonResponse<PickupWindow>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status400BadRequest,
+                Message = "DropLatitude (-90 to 90) and DropLongitude (-180 to 180) must be provided together; place ids are at most 300 characters.",
+                ErrorCode = "INVALID_DROP_COORDINATES"
+            });
+        }
+
+        var others = dropLatitude.HasValue || !string.IsNullOrWhiteSpace(dropPlaceId)
+            ? new List<LocationToValidate> { new(dropPlaceId, dropLatitude, dropLongitude, "The drop location") }
+            : [];
+        var query = new PickupWindowQuery(userContext.VendorId,
+            new LocationToValidate(pickupPlaceId, pickupLatitude, pickupLongitude, "The pickup location"), others);
+        var window = await pickupWindowService.GetPickupWindowAsync(query, cancellationToken);
         return Ok(new CommonResponse<PickupWindow>
         {
             Success = true,
             StatusCode = StatusCodes.Status200OK,
             Message = "Pickup window retrieved successfully.",
             Data = window
+        });
+    }
+
+    // Active pickup rules of the vendor's active states (TaxhiBEPickupRules joined to TaxhiBEStatesForBookingEngine), with the
+    // state name, rule type and a display label derived from them. An empty list means the default pickup window applies,
+    // so this is always a 200. The vendor comes from the vendorId query parameter.
+    [HttpGet("pickupRules")]
+    public async Task<ActionResult<CommonResponse<IReadOnlyList<PickupRule>>>> GetPickupRules(
+        [FromServices] IPickupRuleService ruleService,
+        CancellationToken cancellationToken)
+    {
+        var rules = await ruleService.GetActiveRulesAsync(userContext.VendorId, cancellationToken);
+        return Ok(new CommonResponse<IReadOnlyList<PickupRule>>
+        {
+            Success = true,
+            StatusCode = StatusCodes.Status200OK,
+            Message = rules.Count == 0 ? "No pickup rules are configured; the default pickup window applies." : "Pickup rules retrieved successfully.",
+            Data = rules
         });
     }
 

@@ -11,8 +11,8 @@ public class PickupWindowTests
     [Theory]
     [InlineData(0)]
     [InlineData(40.5)]
-    [InlineData(149.99)]
-    public void Under150Km_AllowsPickupSixHoursFromNow(double km)
+    [InlineData(99.99)]
+    public void Under100Km_AllowsPickupSixHoursFromNow(double km)
     {
         var window = PickupWindowPolicy.Evaluate((decimal)km, Now);
 
@@ -22,7 +22,7 @@ public class PickupWindowTests
     }
 
     [Fact]
-    public void Under150Km_DuringTheDay_StaysOnTodaysDate()
+    public void Under100Km_DuringTheDay_StaysOnTodaysDate()
     {
         var window = PickupWindowPolicy.Evaluate(80m, new DateTime(2026, 12, 14, 8, 10, 0));
 
@@ -31,10 +31,11 @@ public class PickupWindowTests
     }
 
     [Theory]
-    [InlineData(150)]   // exactly 150 km counts as far
-    [InlineData(150.01)]
+    [InlineData(100)]   // exactly 100 km counts as far (was 150)
+    [InlineData(100.01)]
+    [InlineData(149.99)] // was near under the old 150 km threshold
     [InlineData(600)]
-    public void From150Km_StartsTwoDaysAfterToday(double km)
+    public void From100Km_StartsTwoDaysAfterToday(double km)
     {
         var window = PickupWindowPolicy.Evaluate((decimal)km, Now);
 

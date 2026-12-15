@@ -19,6 +19,8 @@ public sealed class PlaceDetailsDto
     public string FormattedAddress { get; set; } = string.Empty;
     public double Latitude { get; set; }
     public double Longitude { get; set; }
+    /// <summary>State (administrative_area_level_1) of the place, when Google returns one. Additive.</summary>
+    public string? StateName { get; set; }
 }
 
 public sealed class ComputeRouteRequest

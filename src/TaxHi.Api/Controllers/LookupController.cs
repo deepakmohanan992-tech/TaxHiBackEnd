@@ -34,6 +34,20 @@ public sealed class LookupController(
         return StatusCode(response.StatusCode, response);
     }
 
+    /// <summary>
+    /// Active states (name and optional bounds) the current vendor may operate in. An empty list means the vendor is
+    /// unrestricted, so this is always a 200 and the UI simply skips state filtering.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpGet("allowedStates")]
+    public async Task<ActionResult<CommonResponse<IReadOnlyList<BookingEngineState>>>> GetAllowedStates(
+        [FromServices] IBookingEngineStateService stateService,
+        CancellationToken cancellationToken)
+    {
+        var response = await stateService.GetStatesAsync(userContext.VendorId, activeOnly: true, cancellationToken);
+        return StatusCode(response.StatusCode, response);
+    }
+
     // Vehicle types / seating capacity filter options.
     // Without a listing query (no pickup and drop) they are the vendor's full lists, exactly as before.
     // With one (the same fields as POST api/search/availableCabListing, as query string on GET or as body on POST)

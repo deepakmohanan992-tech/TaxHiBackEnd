@@ -13,7 +13,9 @@ public sealed class AvailableCabListingService(
     ISearchRepository searchRepository,
     IRouteDistanceService routeDistanceService,
     IYardDistanceService yardDistanceService,
-    ITripContextService tripContextService) : IAvailableCabListingService
+    ITripContextService tripContextService,
+    IBookingEngineStateService stateService,
+    IPickupWindowService? pickupWindowService = null) : IAvailableCabListingService
 {
     private const int MaxPageSize = 100;
 
@@ -22,6 +24,12 @@ public sealed class AvailableCabListingService(
         var prepared = await PrepareAsync(request, cancellationToken);
         if (prepared.Error is not null)
             return prepared.Error;
+
+        // Minimum advance booking (TaxhiBEPickupRules): only a matching rule is enforced; no rule = existing behaviour.
+        // The search carries a date only, so the date is compared; the booking re-checks the exact time.
+        if (pickupWindowService is not null && request.FromDate is { } fromDate && PickupQuery(request) is { } query
+            && await pickupWindowService.ValidatePickupAsync(query, fromDate.ToDateTime(TimeOnly.MinValue), dateOnly: true, TimeSpan.Zero, cancellationToken) is { } tooEarly)
+            return AvailableCabListingOutcome.Fail(tooEarly.Message, tooEarly.Code);
 
         var result = await searchRepository.GetAvailableCabListingAsync(prepared.Request ?? request, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
         return new AvailableCabListingOutcome(result);
@@ -63,6 +71,25 @@ public sealed class AvailableCabListingService(
         });
     }
 
+    /// <summary>The trip's pickup and other locations for the pickup rules; null when the pickup has no coordinates.</summary>
+    private static PickupWindowQuery? PickupQuery(AvailableCabListingRequestDto request)
+    {
+        if (TripModes.Normalize(request.Mode) == TripModes.MultiCity && request.Legs is { Count: > 0 } legs)
+        {
+            var first = legs[0];
+            if (first.PickupLatitude is null || first.PickupLongitude is null) return null;
+            var stops = legs.Select((l, i) => new LocationToValidate(l.DropPlaceId, l.DropLatitude, l.DropLongitude, $"Leg {i + 1} drop-off")).ToList();
+            return new PickupWindowQuery(request.VendorId, new(first.PickupPlaceId, first.PickupLatitude, first.PickupLongitude, "The pickup location"), stops);
+        }
+
+        if (request.PickupLatitude is null || request.PickupLongitude is null) return null;
+        var hasDrop = !(TripModes.Normalize(request.Mode) == TripModes.Local && request.LocalPackageId.HasValue)
+            && (request.DropLatitude.HasValue || !string.IsNullOrWhiteSpace(request.DropPlaceId));
+        return new PickupWindowQuery(request.VendorId,
+            new(request.PickupPlaceId, request.PickupLatitude, request.PickupLongitude, "The pickup location"),
+            hasDrop ? [new(request.DropPlaceId, request.DropLatitude, request.DropLongitude, "The drop location")] : []);
+    }
+
     private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null);
 
     private static Prepared Reject(string message, string errorCode) => new(0, null, null, AvailableCabListingOutcome.Fail(message, errorCode));
@@ -74,6 +101,17 @@ public sealed class AvailableCabListingService(
             return Reject(invalid.Message, invalid.Code);
 
         var legs = request.Legs!;
+
+        // Vendor state restriction: every pickup, drop-off and intermediate city must be allowed before any route is computed.
+        var legLocations = new List<LocationToValidate>();
+        for (var i = 0; i < legs.Count; i++)
+        {
+            legLocations.Add(new LocationToValidate(legs[i].PickupPlaceId, legs[i].PickupLatitude, legs[i].PickupLongitude, $"Leg {i + 1} pickup ({legs[i].PickupCity})"));
+            legLocations.Add(new LocationToValidate(legs[i].DropPlaceId, legs[i].DropLatitude, legs[i].DropLongitude, $"Leg {i + 1} drop-off ({legs[i].DropoffCity})"));
+        }
+        if (await stateService.ValidateLocationsAsync(request.VendorId, legLocations, cancellationToken) is { } notAllowed)
+            return Reject(notAllowed.Message, notAllowed.Code);
+
         decimal totalKm = 0;
         for (var i = 0; i < legs.Count; i++)
         {
@@ -123,6 +161,16 @@ public sealed class AvailableCabListingService(
         var mode = TripModes.Normalize(request.Mode);
         if (!string.IsNullOrWhiteSpace(request.Mode) && mode is null)
             return Reject("Mode must be Oneway, RoundTrip, Airport, Local or MultiCity.", "INVALID_MODE");
+
+        // Vendor state restriction (no-op for a vendor with no configured states): validated before the route is computed.
+        var locations = new List<LocationToValidate>
+        {
+            new(request.PickupPlaceId, request.PickupLatitude, request.PickupLongitude, "The pickup location")
+        };
+        if (!localPackageSearch)
+            locations.Add(new(request.DropPlaceId, request.DropLatitude, request.DropLongitude, "The drop location"));
+        if (await stateService.ValidateLocationsAsync(request.VendorId, locations, cancellationToken) is { } notAllowed)
+            return Reject(notAllowed.Message, notAllowed.Code);
 
         var tripMode = TripModes.UsesYardDistances(mode);
         // Yard distances and the customer journey are measured from coordinates; a place id alone cannot be priced.

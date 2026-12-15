@@ -12,7 +12,10 @@ namespace TaxHi.Api.Controllers;
 [AllowAnonymous]
 [EnableRateLimiting("maps")]
 [Route("api/Maps")]
-public sealed class MapsController(IGoogleMapsService mapsService) : ControllerBase
+public sealed class MapsController(
+    IGoogleMapsService mapsService,
+    IBookingEngineStateService stateService,
+    IUserContext userContext) : ControllerBase
 {
     private readonly IGoogleMapsService mapsService = mapsService;
 
@@ -22,6 +25,18 @@ public sealed class MapsController(IGoogleMapsService mapsService) : ControllerB
         CancellationToken cancellationToken)
     {
         var response = await mapsService.AutocompleteAsync(request, cancellationToken);
+
+        // A vendor with configured states only sees suggestions inside them; no configured states = unchanged response.
+        if (response.Success && response.Data is { Count: > 0 } suggestions)
+        {
+            var filtered = await stateService.FilterSuggestionsAsync(userContext.VendorId, suggestions, cancellationToken);
+            if (filtered.Count != suggestions.Count)
+            {
+                response.Data = filtered;
+                if (filtered.Count == 0) response.Message = "No locations found in this vendor's service area.";
+            }
+        }
+
         return StatusCode(response.StatusCode, response);
     }
 
@@ -40,6 +55,23 @@ public sealed class MapsController(IGoogleMapsService mapsService) : ControllerB
         [FromBody] ComputeRouteRequest request,
         CancellationToken cancellationToken)
     {
+        // State validation runs first; only validated locations reach Google computeRoutes.
+        var notAllowed = await stateService.ValidateLocationsAsync(userContext.VendorId,
+        [
+            new LocationToValidate(null, (decimal)request.PickupLatitude, (decimal)request.PickupLongitude, "The pickup location"),
+            new LocationToValidate(null, (decimal)request.DropLatitude, (decimal)request.DropLongitude, "The drop location")
+        ], cancellationToken);
+        if (notAllowed is { } rejected)
+        {
+            return BadRequest(new CommonResponse<RouteResultDto>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status400BadRequest,
+                Message = rejected.Message,
+                ErrorCode = rejected.Code
+            });
+        }
+
         var response = await mapsService.ComputeRouteAsync(request, cancellationToken);
         return StatusCode(response.StatusCode, response);
     }

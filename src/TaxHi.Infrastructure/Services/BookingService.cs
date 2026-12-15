@@ -27,10 +27,13 @@ public sealed partial class BookingService(
     IConfiguration configuration,
     ILogger<BookingService> logger,
     IBookingPackageRepository? packageRepository = null,
-    IBookingLegRepository? legRepository = null) : IBookingService
+    IBookingLegRepository? legRepository = null,
+    IBookingEngineStateService? stateService = null,
+    IPickupWindowService? pickupWindowService = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
+    private static readonly TimeSpan BookingPickupGrace = TimeSpan.FromMinutes(30);
 
     [GeneratedRegex(@"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")]
     private static partial Regex GstinPattern();
@@ -42,6 +45,21 @@ public sealed partial class BookingService(
         var error = Validate(request, BookingSettings.RazorpayPlatformPercentage(configuration), out var amounts);
         if (error is not null)
             return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, error.Value.Message, error.Value.Code);
+
+        // Vendor state restriction (no-op for a vendor with no configured states): the same check the search ran, repeated here
+        // so a booking cannot be saved for a location the vendor does not serve.
+        var locations = BookingLocations(request);
+        if (stateService is not null && locations.Count > 0
+            && await stateService.ValidateLocationsAsync(request.VendorId, locations, cancellationToken) is { } notAllowed)
+            return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, notAllowed.Message, notAllowed.Code);
+
+        // Minimum advance booking (TaxhiBEPickupRules) on the exact pickup time. Only a matching rule is enforced (no rule =
+        // existing behaviour); the grace covers the minutes between choosing the slot and paying.
+        if (pickupWindowService is not null && locations.Count > 0 && locations[0].Latitude.HasValue
+            && await pickupWindowService.ValidatePickupAsync(
+                new PickupWindowQuery(request.VendorId, locations[0], locations.Skip(1).ToList()),
+                request.PickupDateTime, dateOnly: false, BookingPickupGrace, cancellationToken) is { } tooEarly)
+            return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, tooEarly.Message, tooEarly.Code);
 
         try
         {
@@ -509,6 +527,31 @@ public sealed partial class BookingService(
         var payNow = r.PaymentOption == PaymentOption.PartPay.ToString() ? Round(total * PartPayPercent / 100m) : total;
         amounts = new BookingAmounts(total, payNow, Round(total - payNow));
         return null;
+    }
+
+    /// <summary>The located points of the booking: MultiCity legs, else the Google route details. Free-text locations cannot be checked.</summary>
+    private static List<LocationToValidate> BookingLocations(SaveBookingPaymentRequest r)
+    {
+        var locations = new List<LocationToValidate>();
+        if (TripModes.Normalize(r.TripType) == TripModes.MultiCity && r.Legs is { Count: > 0 } legs)
+        {
+            for (var i = 0; i < legs.Count; i++)
+            {
+                locations.Add(new(legs[i].PickupPlaceId, legs[i].PickupLatitude, legs[i].PickupLongitude, $"Leg {i + 1} pickup ({legs[i].PickupCity})"));
+                locations.Add(new(legs[i].DropPlaceId, legs[i].DropLatitude, legs[i].DropLongitude, $"Leg {i + 1} drop-off ({legs[i].DropoffCity})"));
+            }
+            return locations;
+        }
+
+        if (r.RouteDetails is { } route)
+        {
+            locations.Add(new(route.PickupPlaceId, (decimal)route.PickupLatitude, (decimal)route.PickupLongitude, "The pickup location"));
+            // Local rentals return to the pickup; the drop point is checked only when it is a different place.
+            if (TripModes.Normalize(r.TripType) != TripModes.Local || route.DropPlaceId != route.PickupPlaceId
+                || route.DropLatitude != route.PickupLatitude || route.DropLongitude != route.PickupLongitude)
+                locations.Add(new(route.DropPlaceId, (decimal)route.DropLatitude, (decimal)route.DropLongitude, "The drop location"));
+        }
+        return locations;
     }
 
     private static bool IsValidRoute(TaxHi.Application.Models.Maps.BookingRouteDetailsDto r) =>

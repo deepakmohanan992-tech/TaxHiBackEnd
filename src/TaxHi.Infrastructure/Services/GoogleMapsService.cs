@@ -105,7 +105,7 @@ public sealed partial class GoogleMapsService : IGoogleMapsService
         var url = Url(PlacesBaseUrl, $"v1/places/{placeId}");
         if (!string.IsNullOrWhiteSpace(sessionToken)) url += "?sessionToken=" + Uri.EscapeDataString(sessionToken);
 
-        using var message = BuildRequest(HttpMethod.Get, url, "id,formattedAddress,location");
+        using var message = BuildRequest(HttpMethod.Get, url, "id,formattedAddress,location,addressComponents");
         var (json, error) = await SendAsync<PlaceDetailsDto>(message, "place details", cancellationToken);
         if (error is not null) return error;
 
@@ -119,7 +119,8 @@ public sealed partial class GoogleMapsService : IGoogleMapsService
             PlaceId = root.TryGetProperty("id", out var id) ? id.GetString() ?? placeId : placeId,
             FormattedAddress = root.TryGetProperty("formattedAddress", out var addr) ? addr.GetString() ?? string.Empty : string.Empty,
             Latitude = lat.GetDouble(),
-            Longitude = lng.GetDouble()
+            Longitude = lng.GetDouble(),
+            StateName = ExtractState(root)
         }, "Place details retrieved successfully.");
     }
 
@@ -302,6 +303,19 @@ public sealed partial class GoogleMapsService : IGoogleMapsService
     private static CommonResponse<T> Fail<T>(int status, string message, string code) => ResponseFactory.Failure<T>(status, message, code);
 
     private static string Url(string baseUrl, string path) => baseUrl.TrimEnd('/') + "/" + path;
+
+    /// <summary>The administrative_area_level_1 (state) long name from Places addressComponents, or null.</summary>
+    private static string? ExtractState(JsonElement place)
+    {
+        if (!place.TryGetProperty("addressComponents", out var components) || components.ValueKind != JsonValueKind.Array) return null;
+        foreach (var component in components.EnumerateArray())
+        {
+            if (!component.TryGetProperty("types", out var types) || types.ValueKind != JsonValueKind.Array) continue;
+            if (!types.EnumerateArray().Any(t => t.GetString() == "administrative_area_level_1")) continue;
+            if (component.TryGetProperty("longText", out var name) && name.GetString() is { Length: > 0 } text) return text;
+        }
+        return null;
+    }
 
     private static bool IsValidSessionToken(string? token) => string.IsNullOrWhiteSpace(token) || SessionTokenPattern().IsMatch(token);
 

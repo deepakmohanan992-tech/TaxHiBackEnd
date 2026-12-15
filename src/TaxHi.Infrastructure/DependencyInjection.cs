@@ -27,6 +27,11 @@ public static class DependencyInjection
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<ILookupRepository, LookupRepository>();
         services.AddScoped<IVendorService, VendorService>();
+        services.AddMemoryCache();
+        services.AddScoped<IBookingEngineStateRepository, BookingEngineStateRepository>();
+        services.AddScoped<IBookingEngineStateService, BookingEngineStateService>();
+        services.AddScoped<IPickupRuleRepository, PickupRuleRepository>();
+        services.AddScoped<IPickupRuleService, PickupRuleService>();
         services.AddScoped<ILocalPackageService, LocalPackageService>();
         services.AddScoped<ISearchRepository, SearchRepository>();
         services.AddScoped<IAirportTerminalService, AirportTerminalService>();
