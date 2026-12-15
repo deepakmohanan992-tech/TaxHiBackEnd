@@ -119,8 +119,12 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         // A selected package (Local, Oneway or RoundTrip): only then is LocalPackageId sent, so every other request calls
         // the procedure exactly as before. Local sends its Mode here (the city travels as the pickup); Oneway / RoundTrip
         // already sent theirs with the trip parameters above.
+        // MultiCity (priced as a Oneway journey) opts out of the automatic package selection; sent only then.
+        if (request.SkipPackageRate)
+            parameters.Add("DisablePackage", true, DbType.Boolean);
+
         var packageMode = TripModes.Normalize(request.Mode);
-        if (request.LocalPackageId.HasValue && packageMode is TripModes.Local or TripModes.Oneway or TripModes.RoundTrip)
+        if (!request.SkipPackageRate && request.LocalPackageId.HasValue && packageMode is TripModes.Local or TripModes.Oneway or TripModes.RoundTrip)
         {
             if (packageMode == TripModes.Local)
                 parameters.Add("Mode", TripModes.Local, DbType.AnsiString, size: 20);

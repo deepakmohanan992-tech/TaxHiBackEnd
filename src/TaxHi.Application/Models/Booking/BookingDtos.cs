@@ -66,6 +66,9 @@ public sealed class SaveBookingPaymentRequest
 
     /// <summary>Optional Google route details (from api/Maps/ComputeRoute). Stored separately; never affects fare or billing distance.</summary>
     public TaxHi.Application.Models.Maps.BookingRouteDetailsDto? RouteDetails { get; init; }
+
+    /// <summary>MultiCity only (TripType = MultiCity): the ordered legs, stored apart from the booking row. Required with at least two legs for MultiCity; ignored for every other trip type.</summary>
+    public List<TaxHi.Application.Models.MultiCityLegDto>? Legs { get; init; }
 }
 
 public sealed class BookingAddOnDto

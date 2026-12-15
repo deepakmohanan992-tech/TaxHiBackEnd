@@ -33,4 +33,11 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
 
     /// <summary>Local mode only: the selected package (LocalPackageMaster.LocalPackageId, e.g. from api/lookup/localPackages). When set with Mode = Local the listing is priced per package; ignored for other modes. The city is sent as the pickup (PickupPlaceId / PickupLatitude / PickupLongitude), exactly like the From field of Oneway; no drop is needed.</summary>
     [Range(1, int.MaxValue)] public int? LocalPackageId { get; init; }
+
+    /// <summary>MultiCity mode only: the ordered legs (at least one). Ignored for every other mode. The top-level pickup/drop fields are then derived from the first pickup and the last drop.</summary>
+    public List<MultiCityLegDto>? Legs { get; init; }
+
+    /// <summary>Set by the API only (never read from the request body): the listing is priced by its own distance/fare logic and the automatic package-rate selection is skipped. Used for MultiCity, which is priced as a Oneway journey.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool SkipPackageRate { get; init; }
 }

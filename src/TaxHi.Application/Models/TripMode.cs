@@ -8,6 +8,9 @@ public static class TripModes
     public const string Airport = "Airport";
     public const string Local = "Local";
 
+    /// <summary>Several legs in one trip. The listing reuses the Oneway pricing over the whole journey; the legs are stored with the booking.</summary>
+    public const string MultiCity = "MultiCity";
+
     public const string AirportPickup = "Pickup";
     public const string AirportDrop = "Drop";
 
@@ -18,6 +21,7 @@ public static class TripModes
         "ROUNDTRIP" => RoundTrip,
         "AIRPORT" => Airport,
         "LOCAL" => Local,
+        "MULTICITY" => MultiCity,
         _ => null
     };
 

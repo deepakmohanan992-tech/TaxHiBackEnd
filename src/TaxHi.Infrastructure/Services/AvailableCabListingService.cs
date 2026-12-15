@@ -23,7 +23,7 @@ public sealed class AvailableCabListingService(
         if (prepared.Error is not null)
             return prepared.Error;
 
-        var result = await searchRepository.GetAvailableCabListingAsync(request, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
+        var result = await searchRepository.GetAvailableCabListingAsync(prepared.Request ?? request, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
         return new AvailableCabListingOutcome(result);
     }
 
@@ -34,13 +34,16 @@ public sealed class AvailableCabListingService(
         if (prepared.Error is not null)
             return prepared.Error;
 
+        // MultiCity is priced as the Oneway journey the legs add up to; every other mode is used as sent.
+        var source = prepared.Request is null ? request : prepared.Request.Copy(1, MaxPageSize, request.VendorId, request.VehicleType, request.Seats);
+
         // Distance, trip context and yard distances depend only on the locations, so they are reused for every page.
         var rows = new List<AvailableCabListing>();
         var page = 1;
         int totalPages;
         do
         {
-            var pageRequest = page == 1 ? firstPage : request.Copy(page, MaxPageSize, request.VendorId, request.VehicleType, request.Seats);
+            var pageRequest = prepared.Request is null && page == 1 ? firstPage : source.Copy(page, MaxPageSize, request.VendorId, request.VehicleType, request.Seats);
             var result = await searchRepository.GetAvailableCabListingAsync(pageRequest, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
             if (result.Items is { Count: > 0 } items)
                 rows.AddRange(items);
@@ -60,10 +63,36 @@ public sealed class AvailableCabListingService(
         });
     }
 
-    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null);
+    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null);
 
     private static Prepared Reject(string message, string errorCode) => new(0, null, null, AvailableCabListingOutcome.Fail(message, errorCode));
 
+    private async Task<Prepared> PrepareMultiCityAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken)
+    {
+        // Yard distances and the journey are measured from coordinates, so every leg needs them.
+        if (MultiCityRules.Validate(request.Legs, requireCoordinates: true) is { } invalid)
+            return Reject(invalid.Message, invalid.Code);
+
+        var legs = request.Legs!;
+        decimal totalKm = 0;
+        for (var i = 0; i < legs.Count; i++)
+        {
+            var leg = legs[i];
+            var legKm = await routeDistanceService.CalculateKmBetweenAsync(leg.PickupLatitude, leg.PickupLongitude, leg.DropLatitude, leg.DropLongitude, cancellationToken);
+            if (legKm is not > 0)
+                return Reject($"The distance for leg {i + 1} could not be calculated.", "DISTANCE_UNAVAILABLE");
+            totalKm += legKm.Value;
+        }
+
+        var journey = request.ToOnewayJourney(legs[0], legs[^1]);
+        var resolved = await tripContextService.ResolveAsync(journey, totalKm, cancellationToken);
+        if (resolved is { Succeeded: false })
+            return Reject(resolved.ErrorMessage!, resolved.ErrorCode!);
+
+        var trip = resolved!.Context!;
+        var yardDistances = await yardDistanceService.GetYardDistancesAsync(journey, trip, cancellationToken);
+        return new Prepared(totalKm, trip, yardDistances, Request: journey);
+    }
     private async Task<Prepared> PrepareAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken)
     {
         if (request.CurrentPage < 1)
@@ -79,6 +108,9 @@ public sealed class AvailableCabListingService(
         if (request.DropLatitude.HasValue != request.DropLongitude.HasValue)
             return Reject("DropLatitude and DropLongitude must be provided together.", "INVALID_DROP_COORDINATES");
 
+        // MultiCity: the legs are validated and priced as one Oneway journey (first pickup -> last drop, total road km of all legs).
+        if (TripModes.Normalize(request.Mode) == TripModes.MultiCity)
+            return await PrepareMultiCityAsync(request, cancellationToken);
         // Local mode with a selected package is priced per package: the city is the pickup, and no drop is needed.
         var localPackageSearch = TripModes.Normalize(request.Mode) == TripModes.Local && request.LocalPackageId.HasValue;
 
@@ -90,7 +122,7 @@ public sealed class AvailableCabListingService(
         // Trip mode (optional). No mode, or Local (reserved), keeps the existing km-based pricing untouched.
         var mode = TripModes.Normalize(request.Mode);
         if (!string.IsNullOrWhiteSpace(request.Mode) && mode is null)
-            return Reject("Mode must be Oneway, RoundTrip, Airport or Local.", "INVALID_MODE");
+            return Reject("Mode must be Oneway, RoundTrip, Airport, Local or MultiCity.", "INVALID_MODE");
 
         var tripMode = TripModes.UsesYardDistances(mode);
         // Yard distances and the customer journey are measured from coordinates; a place id alone cannot be priced.

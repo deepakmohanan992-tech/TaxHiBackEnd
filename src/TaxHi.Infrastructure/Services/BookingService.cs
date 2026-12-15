@@ -26,7 +26,8 @@ public sealed partial class BookingService(
     IBookingConfirmationEmailService emailService,
     IConfiguration configuration,
     ILogger<BookingService> logger,
-    IBookingPackageRepository? packageRepository = null) : IBookingService
+    IBookingPackageRepository? packageRepository = null,
+    IBookingLegRepository? legRepository = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
@@ -110,6 +111,19 @@ public sealed partial class BookingService(
                 }
             }
 
+            // MultiCity legs; best-effort for the same reason as the route details (the booking is already committed).
+            if (legRepository is not null && !saved.IsDuplicateRequest
+                && TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.Legs is { Count: > 0 } legs)
+            {
+                try
+                {
+                    await legRepository.SaveLegsAsync(saved.BookingId, legs, cancellationToken);
+                }
+                catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "Could not save the legs of booking {BookingId} (SQL error {Number}).", saved.BookingId, ex.Number);
+                }
+            }
             return ResponseFactory.Success(saved, saved.IsDuplicateRequest
                 ? "This booking request was already processed. Returning the existing booking."
                 : "Booking saved successfully. Payment is pending.");
@@ -436,6 +450,13 @@ public sealed partial class BookingService(
 
         if (string.IsNullOrWhiteSpace(r.TripType))
             return ("TripType is required.", "INVALID_TRIP_TYPE");
+        if (TripModes.Normalize(r.TripType) == TripModes.MultiCity)
+        {
+            if (MultiCityRules.Validate(r.Legs, requireCoordinates: false) is { } invalidLegs)
+                return invalidLegs;
+            if (r.Legs![0].PickupDate != DateOnly.FromDateTime(r.PickupDateTime))
+                return ("PickupDateTime must be on the pickup date of leg 1.", "MULTICITY_LEG_DATE_MISMATCH");
+        }
         if (r.FromCityId <= 0 || r.ToCityId <= 0)
             return ("FromCityId and ToCityId are required.", "INVALID_CITY");
         if (r.PickupDateTime <= DateTime.Now)
