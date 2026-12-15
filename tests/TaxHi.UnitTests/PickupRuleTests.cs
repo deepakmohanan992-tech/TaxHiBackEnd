@@ -14,8 +14,8 @@ public class PickupRuleTests
         StateId = stateId, StateName = state, RuleTypeId = (int)type, RadiusKm = radius, MinAdvanceHours = hours, IsActive = active
     };
 
-    // The example rows: Kerala (state 1) local 100 km / 6 h and outstation 100 km / 24 h; Tamil Nadu (2) and Karnataka (3) 72 h.
-    private static List<PickupRule> Seeded(bool localActive = true, decimal? outstationRadius = 100m) =>
+    // The example rows: Kerala (state 1) local 100 km / 6 h and outstation up to 500 km / 24 h; Tamil Nadu (2) and Karnataka (3) 72 h.
+    private static List<PickupRule> Seeded(bool localActive = true, decimal? outstationRadius = 500m) =>
     [
         Rule(1, "Kerala", PickupRuleTypeId.LocalPickupsAndDrops, 100m, 6, localActive),
         Rule(1, "Kerala", PickupRuleTypeId.OutstationWithinState, outstationRadius, 24),
@@ -39,6 +39,69 @@ public class PickupRuleTests
         Assert.False(window.IsFarPickup);
         Assert.Equal(Now.AddHours(6), window.EarliestPickupDateTime);
         Assert.Contains("6 hours", window.Message);
+    }
+
+    [Fact]
+    public void Bangalore_to_Chennai_round_trip_is_interstate_72_hours()
+    {
+        var window = PickupRuleEvaluator.Evaluate(Seeded(), Trip(300m, null, "Karnataka", "Tamil Nadu"), Now);
+
+        Assert.Equal(72, window.MinAdvanceHours);
+        Assert.Equal(PickupRuleTypes.Interstate, window.RuleType);
+        Assert.Equal(Now.AddHours(72), window.EarliestPickupDateTime);
+    }
+
+    // Outstation row with a larger RadiusKm (500): the Local row's radius (100) is still the local / outstation boundary, so
+    // trips between 100 and 500 km are Outstation at 24 h, not the default two-day window.
+    [Theory]
+    [InlineData(50, 6)]
+    [InlineData(100, 6)]
+    [InlineData(101, 24)]
+    [InlineData(300, 24)]
+    [InlineData(500, 24)]
+    public void Outstation_radius_larger_than_local_radius_does_not_fall_back_to_the_default_window(double dropKm, int expectedHours)
+    {
+        var window = PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 500m), Trip(10m, (decimal)dropKm, "Kerala", "Kerala"), Now);
+
+        Assert.True(window.IsRuleBased);
+        Assert.Equal(expectedHours, window.MinAdvanceHours);
+        Assert.Equal(Now.AddHours(expectedHours), window.EarliestPickupDateTime);
+    }
+
+    // Local 100 / Outstation 100 / Interstate NULL: a trip beyond the Outstation RadiusKm is outside every Kerala rule, so the
+    // default pickup window applies (yard -> pickup of 100 km or more = the date two days from today).
+    [Fact]
+    public void Pickup_beyond_the_outstation_radius_uses_the_default_window()
+    {
+        var window = PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 100m), Trip(150m, null, "Kerala"), Now);
+
+        Assert.False(window.IsRuleBased);
+        Assert.Equal(PickupWindowPolicy.Evaluate(150m, Now).EarliestPickupDateTime, window.EarliestPickupDateTime);
+    }
+
+    [Fact]
+    public void Drop_beyond_the_outstation_radius_uses_the_default_window()
+    {
+        Assert.False(PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 100m), Trip(10m, 150m, "Kerala", "Kerala"), Now).IsRuleBased);
+        Assert.False(PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 500m), Trip(10m, 501m, "Kerala", "Kerala"), Now).IsRuleBased);
+        Assert.Equal(24, PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 500m), Trip(10m, 500m, "Kerala", "Kerala"), Now).MinAdvanceHours);
+    }
+
+    [Fact]
+    public void Outstation_with_no_radius_has_no_outer_limit()
+    {
+        var window = PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: null), Trip(10m, 900m, "Kerala", "Kerala"), Now);
+
+        Assert.Equal(24, window.MinAdvanceHours);
+    }
+
+    [Fact]
+    public void Interstate_rule_with_null_radius_needs_no_radius()
+    {
+        var window = PickupRuleEvaluator.Evaluate(Seeded(outstationRadius: 500m), Trip(10m, null, "Kerala", "Tamil Nadu"), Now);
+
+        Assert.Equal(PickupRuleTypes.Interstate, window.RuleType);
+        Assert.Equal(Now.AddHours(72), window.EarliestPickupDateTime);
     }
 
     [Fact]
@@ -116,12 +179,12 @@ public class PickupRuleTests
     public void Inactive_rule_is_ignored()
     {
         // Local rule switched off: a trip within 100 km is not outstation either, so the default window applies.
-        var local = PickupRuleEvaluator.Evaluate(Seeded(localActive: false), Trip(12m, 40m, "Kerala", "Kerala"), Now);
+        var local = PickupRuleEvaluator.Evaluate(Seeded(localActive: false, outstationRadius: 100m), Trip(12m, 40m, "Kerala", "Kerala"), Now);
         Assert.Null(local.RuleType);
         Assert.Equal(Now.AddHours(6), local.EarliestPickupDateTime);
 
         // The outstation rule still applies beyond 100 km.
-        Assert.Equal(24, PickupRuleEvaluator.Evaluate(Seeded(localActive: false), Trip(12m, 250m, "Kerala", "Kerala"), Now).MinAdvanceHours);
+        Assert.Equal(24, PickupRuleEvaluator.Evaluate(Seeded(localActive: false, outstationRadius: 100m), Trip(12m, 250m, "Kerala", "Kerala"), Now).MinAdvanceHours);
     }
 
     [Fact]

@@ -55,6 +55,19 @@ public class BookingEngineStateServiceTests
         Assert.Equal(0, maps.Calls);
     }
 
+    [Theory]
+    [InlineData("Kerala", "Kerala")]
+    [InlineData("Keralam", "Kerala")]       // spelled differently by the map provider: the configured name is used
+    [InlineData("Tamil Nadu", "Tamil Nadu")]
+    [InlineData("Karnataka", "Karnataka")]  // not configured: unchanged
+    public async Task Resolved_place_state_uses_the_configured_spelling(string mapState, string expected)
+    {
+        var repo = new FakeStates(State(1, "Kerala"), State(1, "Tamil Nadu"));
+        var service = Create(repo, new FakeMaps { ["p"] = mapState });
+
+        Assert.Equal(expected, await service.ResolveStateAsync(1, "p", null, null));
+    }
+
     [Fact]
     public async Task Place_state_is_cached()
     {

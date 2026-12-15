@@ -76,13 +76,33 @@ public sealed class BookingEngineStateService(
         int? vendorId, string? placeId, decimal? latitude, decimal? longitude, CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrWhiteSpace(placeId) && await GetPlaceStateAsync(placeId.Trim(), cancellationToken) is { } state)
-            return state;
+            return MatchConfiguredState(state, await GetActiveStatesAsync(vendorId, cancellationToken));
 
         if (latitude is not { } lat || longitude is not { } lng) return null;
 
         // State viewports overlap, so coordinates decide only when exactly one configured state contains them.
         var containing = (await GetActiveStatesAsync(vendorId, cancellationToken)).Where(s => s.Contains(lat, lng)).ToList();
         return containing.Count == 1 ? containing[0].StateName : null;
+    }
+
+    /// <summary>
+    /// The state name Google returns can be spelled differently from the configured one (e.g. a renamed state). It is mapped to
+    /// the vendor's configured state with the same name, or whose name starts with the other's (at least 4 letters), so the
+    /// pickup rules compare the table's spelling. A name matching no configured state is returned unchanged.
+    /// </summary>
+    internal static string MatchConfiguredState(string placeState, IReadOnlyList<BookingEngineState> configured)
+    {
+        var name = Normalize(placeState);
+        if (name.Length == 0 || configured.Count == 0) return placeState;
+
+        var matches = configured
+            .Where(s => !string.IsNullOrWhiteSpace(s.StateName))
+            .Select(s => (State: s, Key: Normalize(s.StateName)))
+            .Where(c => c.Key == name
+                || (Math.Min(c.Key.Length, name.Length) >= 4 && (c.Key.StartsWith(name, StringComparison.Ordinal) || name.StartsWith(c.Key, StringComparison.Ordinal))))
+            .OrderByDescending(c => c.Key == name)
+            .ToList();
+        return matches.Count > 0 ? matches[0].State.StateName : placeState;
     }
 
     private async Task<string?> GetPlaceStateAsync(string placeId, CancellationToken cancellationToken)
