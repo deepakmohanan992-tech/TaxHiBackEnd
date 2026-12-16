@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 
 namespace TaxHi.Infrastructure.Template;
@@ -21,7 +22,7 @@ public static class BookingConfirmationEmailTemplate
     private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("en-IN");
 
     public static string BuildSubject(BookingConfirmationEmailDto d) =>
-        $"Your confirmed {Or(d.TripType, "")} trip booking from {Or(d.PickupCity, "")} on {ShortDate(d.PickupDateTime)} (ID: {d.BookingNo})"
+        $"Your confirmed {Or(TripModes.DisplayName(d.TripType), "")} trip booking from {Or(d.PickupCity, "")} on {ShortDate(d.PickupDateTime)} (ID: {d.BookingNo})"
             .Replace("  ", " ");
 
     /// <summary>Keeps only the last four digits visible, e.g. <c>********1154</c>.</summary>

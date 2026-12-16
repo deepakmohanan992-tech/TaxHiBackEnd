@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 
 namespace TaxHi.Infrastructure.Template;
@@ -9,7 +10,7 @@ namespace TaxHi.Infrastructure.Template;
 public static class BookingVendorConfirmationEmailTemplate
 {
     public static string BuildSubject(BookingConfirmationEmailDto d) =>
-        $"New booking confirmed: {Or(d.TripType, "")} trip from {Or(d.PickupCity, "")} on {ShortDate(d.PickupDateTime)} (ID: {d.BookingNo})"
+        $"New booking confirmed: {Or(TripModes.DisplayName(d.TripType), "")} trip from {Or(d.PickupCity, "")} on {ShortDate(d.PickupDateTime)} (ID: {d.BookingNo})"
             .Replace("  ", " ");
 
     public static string BuildBody(BookingConfirmationEmailDto d, BookingEmailBranding b) =>
@@ -51,7 +52,7 @@ public static class BookingVendorConfirmationEmailTemplate
         Row(sb, "Booking reference", d.BookingNo);
         Row(sb, "Guest", Or(d.CustomerName, "-"));
         Row(sb, copy.PhoneLabel, copy.PhoneValue);
-        Row(sb, "Trip", string.Join(" → ", new[] { Or(d.PickupCity, "-"), Or(d.DropCity, "-") }) + (string.IsNullOrWhiteSpace(d.TripType) ? "" : $" ({d.TripType!.Trim()})"));
+        Row(sb, "Trip", string.Join(" → ", new[] { Or(d.PickupCity, "-"), Or(d.DropCity, "-") }) + (string.IsNullOrWhiteSpace(d.TripType) ? "" : $" ({TripModes.DisplayName(d.TripType)!.Trim()})"));
         Row(sb, "Pickup time", d.PickupDateTime?.ToString("dd-MM-yyyy hh:mm tt", CultureInfo.InvariantCulture) ?? "-");
         Row(sb, "Pickup location", Or(d.PickupLocation, "-"));
         Row(sb, "Drop location", Or(d.DropLocation, "-"));

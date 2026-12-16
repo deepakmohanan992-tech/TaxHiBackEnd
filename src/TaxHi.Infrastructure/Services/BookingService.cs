@@ -32,14 +32,61 @@ public sealed partial class BookingService(
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
+    /// <summary>Upper bound of any stored distance (DECIMAL(10,2) columns; far beyond any real trip).</summary>
+    private const decimal MaxKm = 99999m;
+
+    /// <summary>The MultiCity details stored with a booking: the chained legs and the km the selected vehicle was priced on.</summary>
+    internal static MultiCityBookingDto MultiCitySummary(SaveBookingPaymentRequest r, List<MultiCityLegDto> chainedLegs) => new()
+    {
+        LegCount = chainedLegs.Count,
+        TotalCalculatedKm = r.TotalCalculatedKm,
+        CustomerJourneyKm = r.CustomerJourneyKm,
+        YardId = r.YardId,
+        YardToPickupKm = r.YardToPickupKm,
+        YardReturnKm = r.YardReturnKm,
+        Legs = chainedLegs
+    };
 
     [GeneratedRegex(@"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$")]
     private static partial Regex GstinPattern();
+
+    /// <summary>
+    /// MultiCity only (every other trip type is untouched): the booking's pickup / drop-off default to Leg 1's pickup city and
+    /// the last leg's drop-off city when the client left them blank, and the route label ends with "(Multi City)" instead of
+    /// "(Oneway)" (MultiCity is priced as a Oneway journey).
+    /// </summary>
+    internal static void NormalizeMultiCity(SaveBookingPaymentRequest r)
+    {
+        if (TripModes.Normalize(r.TripType) != TripModes.MultiCity || r.Legs is not { Count: > 0 } legs || legs.Any(l => l is null))
+            return;
+
+        var chained = MultiCityRules.Chain(legs);
+        var first = chained[0].PickupCity?.Trim();
+        var last = chained[^1].DropoffCity?.Trim();
+
+        if (string.IsNullOrWhiteSpace(r.PickupLocation) && !string.IsNullOrEmpty(first))
+            r.PickupLocation = first;
+        if (string.IsNullOrWhiteSpace(r.DropLocation) && !string.IsNullOrEmpty(last))
+            r.DropLocation = last;
+
+        const string label = "(Multi City)";
+        if (string.IsNullOrWhiteSpace(r.Route))
+        {
+            if (!string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(last))
+                r.Route = $"{first} - {last} {label}";
+        }
+        else if (r.Route.TrimEnd().EndsWith("(Oneway)", StringComparison.OrdinalIgnoreCase))
+        {
+            r.Route = r.Route.TrimEnd()[..^"(Oneway)".Length].TrimEnd() + " " + label;
+        }
+    }
 
     public async Task<CommonResponse<SaveBookingPaymentResponse>> SaveBookingPaymentAsync(
         SaveBookingPaymentRequest request, int userId,
         CancellationToken cancellationToken = default)
     {
+        NormalizeMultiCity(request);
+
         var error = Validate(request, BookingSettings.RazorpayPlatformPercentage(configuration), out var amounts);
         if (error is not null)
             return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, error.Value.Message, error.Value.Code);
@@ -119,13 +166,15 @@ public sealed partial class BookingService(
                 }
             }
 
-            // MultiCity legs; best-effort for the same reason as the route details (the booking is already committed).
-            if (legRepository is not null && !saved.IsDuplicateRequest
-                && TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.Legs is { Count: > 0 } legs)
+            // MultiCity legs, total km and yard; best-effort for the same reason as the route details (the booking is already committed).
+            if (TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.Legs is { Count: > 0 } legs)
             {
+                var multiCity = MultiCitySummary(request, MultiCityRules.Chain(legs));
+                saved.MultiCity = multiCity;
                 try
                 {
-                    await legRepository.SaveLegsAsync(saved.BookingId, legs, cancellationToken);
+                    if (legRepository is not null && !saved.IsDuplicateRequest)
+                        await legRepository.SaveLegsAsync(saved.BookingId, multiCity.Legs, multiCity, cancellationToken);
                 }
                 catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -195,6 +244,16 @@ public sealed partial class BookingService(
             foreach (var booking in bookings.Items)
                 if (packages.TryGetValue(booking.BookingId, out var bookingPackage))
                     booking.Package = bookingPackage;
+
+            // MultiCity legs and km of the MultiCity bookings only (read separately, so the booking list procedure is untouched).
+            var multiCityIds = bookings.Items
+                .Where(b => TripModes.Normalize(b.TripType) == TripModes.MultiCity)
+                .Select(b => b.BookingId)
+                .ToList();
+            var multiCity = await BookingLegLookup.TryGetAsync(legRepository, multiCityIds, logger, cancellationToken);
+            foreach (var booking in bookings.Items)
+                if (multiCity.TryGetValue(booking.BookingId, out var bookingLegs))
+                    booking.MultiCity = bookingLegs;
 
             return ResponseFactory.Success(bookings, bookings.TotalRecords == 0
                 ? $"No {normalizedMode.ToLowerInvariant()} bookings found."
@@ -460,10 +519,18 @@ public sealed partial class BookingService(
             return ("TripType is required.", "INVALID_TRIP_TYPE");
         if (TripModes.Normalize(r.TripType) == TripModes.MultiCity)
         {
-            if (MultiCityRules.Validate(r.Legs, requireCoordinates: false) is { } invalidLegs)
+            // Validated as stored: every leg after Leg 1 starts at the previous leg's drop-off.
+            if (MultiCityRules.Validate(r.Legs is null ? null : MultiCityRules.Chain(r.Legs), requireCoordinates: false) is { } invalidLegs)
                 return invalidLegs;
             if (r.Legs![0].PickupDate != DateOnly.FromDateTime(r.PickupDateTime))
                 return ("PickupDateTime must be on the pickup date of leg 1.", "MULTICITY_LEG_DATE_MISMATCH");
+            // The yard-to-yard km the fare was calculated on (availableCabListing TotalCalculatedKm) is stored with the booking.
+            if (r.TotalCalculatedKm is not (> 0 and <= MaxKm))
+                return ("TotalCalculatedKm (from availableCabListing) is required for a MultiCity booking.", "MULTICITY_TOTAL_KM_REQUIRED");
+            if (r.CustomerJourneyKm is < 0 or > MaxKm || r.YardToPickupKm is < 0 or > MaxKm || r.YardReturnKm is < 0 or > MaxKm || r.YardId is <= 0)
+                return ("MultiCity distance details are invalid.", "MULTICITY_INVALID_DISTANCE");
+            if (r.Legs.Any(l => l?.DistanceKm is < 0 or > MaxKm))
+                return ("MultiCity leg distances are invalid.", "MULTICITY_INVALID_DISTANCE");
         }
         if (r.FromCityId <= 0 || r.ToCityId <= 0)
             return ("FromCityId and ToCityId are required.", "INVALID_CITY");

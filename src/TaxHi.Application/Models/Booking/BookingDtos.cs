@@ -22,12 +22,12 @@ public sealed class SaveBookingPaymentRequest
     public string TripType { get; init; } = string.Empty;
     public int? FromCityId { get; init; }
     public int? ToCityId { get; init; }
-    public string? Route { get; init; }
+    public string? Route { get; set; }
     public DateTime PickupDateTime { get; init; }
     public DateTime? ReturnDateTime { get; init; }
     public DateOnly? DropDate { get; init; }
-    public string PickupLocation { get; init; } = string.Empty;
-    public string DropLocation { get; init; } = string.Empty;
+    public string PickupLocation { get; set; } = string.Empty;
+    public string DropLocation { get; set; } = string.Empty;
 
     // Vehicle
     public int VendorId { get; init; }
@@ -67,8 +67,29 @@ public sealed class SaveBookingPaymentRequest
     /// <summary>Optional Google route details (from api/Maps/ComputeRoute). Stored separately; never affects fare or billing distance.</summary>
     public TaxHi.Application.Models.Maps.BookingRouteDetailsDto? RouteDetails { get; init; }
 
-    /// <summary>MultiCity only (TripType = MultiCity): the ordered legs, stored apart from the booking row. Required with at least two legs for MultiCity; ignored for every other trip type.</summary>
+    /// <summary>MultiCity only (TripType = MultiCity): the ordered legs, stored apart from the booking row. Required with at least one leg for MultiCity; ignored for every other trip type.</summary>
     public List<TaxHi.Application.Models.MultiCityLegDto>? Legs { get; init; }
+
+    // MultiCity only: the yard-to-yard distances the fare was calculated on, as availableCabListing returned them for the
+    // selected vehicle (TotalCalculatedKm above is the total). Stored with the legs; ignored for every other trip type.
+    public decimal? CustomerJourneyKm { get; init; }
+    public int? YardId { get; init; }
+    public decimal? YardToPickupKm { get; init; }
+    public decimal? YardReturnKm { get; init; }
+}
+
+/// <summary>MultiCity booking details (TaxHiBEBookingMultiCity + TaxHiBEBookingLegs): the ordered legs and the km the fare was calculated on.</summary>
+public sealed class MultiCityBookingDto
+{
+    public int LegCount { get; set; }
+    /// <summary>Yard -> Leg 1 pickup -> every drop-off in order -> Yard.</summary>
+    public decimal? TotalCalculatedKm { get; set; }
+    /// <summary>Leg 1 pickup -> ... -> last drop-off.</summary>
+    public decimal? CustomerJourneyKm { get; set; }
+    public int? YardId { get; set; }
+    public decimal? YardToPickupKm { get; set; }
+    public decimal? YardReturnKm { get; set; }
+    public List<TaxHi.Application.Models.MultiCityLegDto> Legs { get; set; } = [];
 }
 
 public sealed class BookingAddOnDto
@@ -101,6 +122,9 @@ public sealed class SaveBookingPaymentResponse
 
     /// <summary>The validated package the booking was made with; omitted when none was selected.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BookingPackageDto? Package { get; set; }
+
+    /// <summary>MultiCity only: the stored legs and km of the booking; omitted for every other trip type.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MultiCityBookingDto? MultiCity { get; set; }
 }
 
 /// <summary>Server-computed, rounded amounts passed to the repository.</summary>
@@ -140,6 +164,9 @@ public sealed class BookingDto
 
     /// <summary>The package the booking was made with; omitted when none was selected.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public BookingPackageDto? Package { get; set; }
+
+    /// <summary>MultiCity only: the ordered legs and km of the booking; omitted for every other trip type.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MultiCityBookingDto? MultiCity { get; set; }
 }
 
 /// <summary>Paginated bookings of one tab plus pagination metadata and the Upcoming/Current/History tab counts.</summary>

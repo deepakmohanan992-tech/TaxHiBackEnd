@@ -23,7 +23,10 @@ public sealed class MultiCityLegDto
     /// <summary>Leg 1 only.</summary>
     public TimeOnly? PickupTime { get; init; }
 
-    /// <summary>Road distance of the leg; filled by the API when pricing, ignored when sent by the client.</summary>
+    /// <summary>
+    /// Road distance of the leg (pickup -> drop-off). Filled by the API when pricing (availableCabListing returns it per leg);
+    /// on a booking request it is the value the listing returned and is stored as sent, for display only.
+    /// </summary>
     public decimal? DistanceKm { get; init; }
 }
 
@@ -31,6 +34,67 @@ public static class MultiCityRules
 {
     public const int MinLegs = 1;
     public const int MaxLegs = 6;
+
+    /// <summary>
+    /// Rate algorithm a MultiCity trip is priced with: the full yard-to-yard loop
+    /// (Yard -> Leg 1 pickup -> every leg drop-off in order -> Yard), i.e. 100% of the last drop-off -> yard distance is billed.
+    /// The vendor's ReturnTripRatePerc only applies to Oneway / Airport and is never used here.
+    /// </summary>
+    public const int FullReturnRateAlgorithm = 200;
+
+    /// <summary>
+    /// The legs as one continuous journey: every leg after Leg 1 starts at the previous leg's drop-off (city, place id and
+    /// coordinates), whatever pickup was sent. Leg 1 is unchanged. The journey is therefore
+    /// Leg 1 pickup -> Leg 1 drop-off -> Leg 2 drop-off -> ... -> last drop-off.
+    /// </summary>
+    public static List<MultiCityLegDto> Chain(IReadOnlyList<MultiCityLegDto> legs)
+    {
+        var chained = new List<MultiCityLegDto>(legs.Count);
+        for (var i = 0; i < legs.Count; i++)
+        {
+            var leg = legs[i];
+            var previous = i == 0 ? null : legs[i - 1];
+            if (leg is null || previous is null)
+            {
+                chained.Add(leg!);
+                continue;
+            }
+
+            chained.Add(new MultiCityLegDto
+            {
+                PickupCity = previous.DropoffCity,
+                PickupPlaceId = previous.DropPlaceId,
+                PickupLatitude = previous.DropLatitude,
+                PickupLongitude = previous.DropLongitude,
+                DropoffCity = leg.DropoffCity,
+                DropPlaceId = leg.DropPlaceId,
+                DropLatitude = leg.DropLatitude,
+                DropLongitude = leg.DropLongitude,
+                PickupDate = leg.PickupDate,
+                // Only Leg 1 has a pickup time.
+                PickupTime = null,
+                DistanceKm = leg.DistanceKm
+            });
+        }
+
+        return chained;
+    }
+
+    /// <summary>A copy of <paramref name="leg"/> carrying the given road distance.</summary>
+    public static MultiCityLegDto WithDistance(MultiCityLegDto leg, decimal? distanceKm) => new()
+    {
+        PickupCity = leg.PickupCity,
+        PickupPlaceId = leg.PickupPlaceId,
+        PickupLatitude = leg.PickupLatitude,
+        PickupLongitude = leg.PickupLongitude,
+        DropoffCity = leg.DropoffCity,
+        DropPlaceId = leg.DropPlaceId,
+        DropLatitude = leg.DropLatitude,
+        DropLongitude = leg.DropLongitude,
+        PickupDate = leg.PickupDate,
+        PickupTime = leg.PickupTime,
+        DistanceKm = distanceKm
+    };
 
     /// <summary>Null when the legs are valid, otherwise (message, error code).</summary>
     public static (string Message, string Code)? Validate(IReadOnlyList<MultiCityLegDto>? legs, bool requireCoordinates)

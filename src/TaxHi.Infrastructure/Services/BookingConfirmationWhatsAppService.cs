@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
@@ -104,7 +105,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
             // WhatsApp rejects newlines/tabs in a variable, so whitespace is collapsed.
             ["pickup_date_location"] = $"{pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}, from {System.Text.RegularExpressions.Regex.Replace(Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")), @"\s+", " ")}",
             ["pickup_time"] = pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? "",
-            ["trip_type"] = Or(d.TripType, "Cab"),
+            ["trip_type"] = Or(TripModes.DisplayName(d.TripType), "Cab"),
             ["pickup_location"] = Or(d.PickupLocation, Or(d.PickupCity, "your pickup location")),
         };
 

@@ -11,6 +11,10 @@ public static class TripModes
     /// <summary>Several legs in one trip. The listing reuses the Oneway pricing over the whole journey; the legs are stored with the booking.</summary>
     public const string MultiCity = "MultiCity";
 
+    /// <summary>Customer-facing text for a trip type in mail / WhatsApp / PDF: "MultiCity" reads "Multi City"; every other value is returned unchanged.</summary>
+    public static string? DisplayName(string? tripType) =>
+        Normalize(tripType) == MultiCity ? "Multi City" : tripType;
+
     public const string AirportPickup = "Pickup";
     public const string AirportDrop = "Drop";
 

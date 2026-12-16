@@ -132,7 +132,7 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         }
 
         var command = new CommandDefinition(
-            commandText: "USP_GetAvailableCabListing",
+            commandText: "USP_GetAvailableCabListingTest",
             parameters: parameters,
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);

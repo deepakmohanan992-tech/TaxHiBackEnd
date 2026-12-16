@@ -53,6 +53,13 @@ public sealed class AvailableCabListing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? CustomerJourneyKm { get; set; }
     /// <summary>Total billed distance including yard movement.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? TotalCalculatedKm { get; set; }
+    /// <summary>
+    /// MultiCity only: last drop-off -> yard road distance (the return leg of the yard-to-yard loop), so
+    /// TotalCalculatedKm = YardToPickupKm + CustomerJourneyKm + YardReturnKm.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? YardReturnKm { get; set; }
+    /// <summary>MultiCity only: the ordered legs the fare was calculated for, each with its road distance.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<MultiCityLegDto>? Legs { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? BilledDays { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? ExtraKm { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? ExtraKmAmount { get; set; }

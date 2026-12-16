@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
@@ -111,7 +112,7 @@ public sealed class VendorBookingWhatsAppService : IVendorBookingWhatsAppService
         [
             Clean(d.VendorName, "Partner"),
             Clean(d.BookingNo, NotAvailable),
-            Clean(d.TripType, "Cab"),
+            Clean(TripModes.DisplayName(d.TripType), "Cab"),
             pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? NotAvailable,
             pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? NotAvailable,
             Clean(d.PickupLocation, Clean(d.PickupCity, NotAvailable)),

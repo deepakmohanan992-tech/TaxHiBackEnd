@@ -25,6 +25,7 @@ public sealed class AvailableCabListingService(
             return prepared.Error;
 
         var result = await searchRepository.GetAvailableCabListingAsync(prepared.Request ?? request, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
+        AnnotateMultiCity(result.Items, prepared);
         return new AvailableCabListingOutcome(result);
     }
 
@@ -53,6 +54,8 @@ public sealed class AvailableCabListingService(
         }
         while (page <= totalPages && page <= Math.Max(1, maxPages));
 
+        AnnotateMultiCity(rows, prepared);
+
         return new AvailableCabListingOutcome(new PagedResult<AvailableCabListing>
         {
             Items = rows,
@@ -64,17 +67,20 @@ public sealed class AvailableCabListingService(
         });
     }
 
-    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null);
+    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null, IReadOnlyList<MultiCityLegDto>? Legs = null);
 
     private static Prepared Reject(string message, string errorCode) => new(0, null, null, AvailableCabListingOutcome.Fail(message, errorCode));
 
     private async Task<Prepared> PrepareMultiCityAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken)
     {
+        // Every leg after Leg 1 starts where the previous one ended, so the journey is
+        // Leg 1 pickup -> Leg 1 drop-off -> Leg 2 drop-off -> ... -> last drop-off.
         // Yard distances and the journey are measured from coordinates, so every leg needs them.
-        if (MultiCityRules.Validate(request.Legs, requireCoordinates: true) is { } invalid)
+        if (request.Legs is null)
+            return Reject($"A MultiCity trip needs at least {MultiCityRules.MinLegs} leg.", "MULTICITY_LEGS_REQUIRED");
+        var legs = MultiCityRules.Chain(request.Legs);
+        if (MultiCityRules.Validate(legs, requireCoordinates: true) is { } invalid)
             return Reject(invalid.Message, invalid.Code);
-
-        var legs = request.Legs!;
 
         // Vendor state restriction: every pickup, drop-off and intermediate city must be allowed before any route is computed.
         var legLocations = new List<LocationToValidate>();
@@ -86,25 +92,43 @@ public sealed class AvailableCabListingService(
         if (await stateService.ValidateLocationsAsync(request.VendorId, legLocations, cancellationToken) is { } notAllowed)
             return Reject(notAllowed.Message, notAllowed.Code);
 
-        decimal totalKm = 0;
+        // Customer journey: the road distance of every chained leg, in order.
+        decimal journeyKm = 0;
+        var pricedLegs = new List<MultiCityLegDto>(legs.Count);
         for (var i = 0; i < legs.Count; i++)
         {
             var leg = legs[i];
             var legKm = await routeDistanceService.CalculateKmBetweenAsync(leg.PickupLatitude, leg.PickupLongitude, leg.DropLatitude, leg.DropLongitude, cancellationToken);
             if (legKm is not > 0)
                 return Reject($"The distance for leg {i + 1} could not be calculated.", "DISTANCE_UNAVAILABLE");
-            totalKm += legKm.Value;
+            journeyKm += legKm.Value;
+            pricedLegs.Add(MultiCityRules.WithDistance(leg, legKm.Value));
         }
 
+        // Priced with the existing Oneway rates as one journey from Leg 1 pickup to the last drop-off, billed as the full
+        // yard-to-yard loop: Yard -> Leg 1 pickup + journey + last drop-off -> Yard (100% of the return, whatever the vendor's
+        // ReturnTripRatePerc is). The procedure's Oneway formula with rate algorithm 200 is exactly that loop, and the yard
+        // distance service measures the last drop-off -> yard distance for it.
         var journey = request.ToOnewayJourney(legs[0], legs[^1]);
-        var resolved = await tripContextService.ResolveAsync(journey, totalKm, cancellationToken);
-        if (resolved is { Succeeded: false })
-            return Reject(resolved.ErrorMessage!, resolved.ErrorCode!);
-
-        var trip = resolved!.Context!;
+        var trip = new TripContext(TripModes.Oneway, MultiCityRules.FullReturnRateAlgorithm);
         var yardDistances = await yardDistanceService.GetYardDistancesAsync(journey, trip, cancellationToken);
-        return new Prepared(totalKm, trip, yardDistances, Request: journey);
+        return new Prepared(journeyKm, trip, yardDistances, Request: journey, Legs: pricedLegs);
     }
+
+    /// <summary>MultiCity rows carry the priced legs and the return-to-yard distance of the loop they were billed for.</summary>
+    private static void AnnotateMultiCity(IEnumerable<AvailableCabListing>? rows, Prepared prepared)
+    {
+        if (prepared.Legs is null || rows is null)
+            return;
+
+        foreach (var row in rows)
+        {
+            row.TripMode = TripModes.MultiCity;
+            row.Legs = [.. prepared.Legs];
+            row.YardReturnKm = row.YardId is null ? null : prepared.YardDistances?.FirstOrDefault(y => y.YardId == row.YardId)?.ToDropKm;
+        }
+    }
+
     private async Task<Prepared> PrepareAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken)
     {
         if (request.CurrentPage < 1)
@@ -120,7 +144,7 @@ public sealed class AvailableCabListingService(
         if (request.DropLatitude.HasValue != request.DropLongitude.HasValue)
             return Reject("DropLatitude and DropLongitude must be provided together.", "INVALID_DROP_COORDINATES");
 
-        // MultiCity: the legs are validated and priced as one Oneway journey (first pickup -> last drop, total road km of all legs).
+        // MultiCity: the legs are chained, validated and priced as one Oneway journey billed yard-to-yard (see PrepareMultiCityAsync).
         if (TripModes.Normalize(request.Mode) == TripModes.MultiCity)
             return await PrepareMultiCityAsync(request, cancellationToken);
         // Local mode with a selected package is priced per package: the city is the pickup, and no drop is needed.

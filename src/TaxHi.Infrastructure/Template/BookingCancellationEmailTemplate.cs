@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Services;
 
@@ -35,7 +36,7 @@ public static class BookingCancellationEmailTemplate
 
         sb.Append("<tr><td style=\"padding:0 24px 16px;\"><table role=\"presentation\" width=\"100%\" cellpadding=\"8\" cellspacing=\"0\" style=\"border:1px solid #EDE6DA;font-size:14px;\">");
         Row(sb, "Booking ID", d.BookingNo);
-        Row(sb, "Trip", $"{Or(d.PickupCity, "-")} to {Or(d.DropCity, "-")} ({Or(d.TripType, "-")})");
+        Row(sb, "Trip", $"{Or(d.PickupCity, "-")} to {Or(d.DropCity, "-")} ({Or(TripModes.DisplayName(d.TripType), "-")})");
         if (!string.IsNullOrWhiteSpace(d.CarType)) Row(sb, "Car Type", d.CarType!);
         Row(sb, "Pickup time", d.PickupDateTime?.ToString("dddd, dd MMM yyyy hh:mm tt", CultureInfo.InvariantCulture) ?? "-");
         Row(sb, "Cancelled on", info.CancelledDate.ToString("dd MMM yyyy hh:mm tt", CultureInfo.InvariantCulture));

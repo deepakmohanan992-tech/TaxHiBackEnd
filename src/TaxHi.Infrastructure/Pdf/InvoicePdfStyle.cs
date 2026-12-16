@@ -486,6 +486,7 @@ internal static class InvoicePdfStyle
         {
             "oneway" or "one-way" or "one way" => "One-way",
             "roundtrip" or "round-trip" or "round trip" => "Round trip",
+            "multicity" or "multi city" or "multi-city" => "Multi City",
             null or "" => null,
             _ => NormalizePdfText(tripType)
         };
