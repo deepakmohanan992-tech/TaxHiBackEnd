@@ -92,7 +92,7 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["customer_name"] = Or(d.CustomerName, "Customer"),
-            ["vendor_name"] = Or(d.VendorName, "TaxHi"),
+            ["vendor_name"] = VendorNameWithPhone(d),
             ["booking_id"] = (configuration[$"{Section}:BookingIdPrefix"] ?? "#") + (d.BookingNo ?? string.Empty).Trim(),
             ["hour"] = hours.ToString(CultureInfo.InvariantCulture),
             ["pickup_date"] = pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? "",
@@ -131,6 +131,17 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
             ["countryCode"] = Setting(configuration, "CountryCode"),
             ["components"] = new JsonObject { ["body"] = new JsonObject { ["variables"] = variables } },
         };
+    }
+
+    /// <summary>
+    /// "Southern Star Cabs(9876543210)" for "Your {{2}} booking ...": the vendor name with the vendor master's ContactPersonMobile
+    /// (the first usable number, digits only) in parentheses, no space. Without a usable number it is the name alone.
+    /// </summary>
+    public static string VendorNameWithPhone(BookingConfirmationEmailDto d)
+    {
+        var name = Or(d.VendorName, "TaxHi");
+        var phone = VendorBookingWhatsAppService.VendorRecipient(d);
+        return phone.Length == 0 ? name : $"{name}({phone})";
     }
 
     private static string Setting(IConfiguration configuration, string key) => (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
