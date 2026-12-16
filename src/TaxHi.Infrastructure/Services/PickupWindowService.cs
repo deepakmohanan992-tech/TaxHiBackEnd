@@ -63,27 +63,6 @@ public sealed class PickupWindowService(
         return PickupRuleEvaluator.Evaluate(rules, facts, now);
     }
 
-    public async Task<(string Message, string Code)?> ValidatePickupAsync(
-        PickupWindowQuery query, DateTime requestedPickup, bool dateOnly, TimeSpan grace, CancellationToken cancellationToken = default)
-    {
-        if (ruleService is null) return null;
-        var rules = await ruleService.GetActiveRulesAsync(query.VendorId, cancellationToken);
-        if (rules.Count == 0) return null; // no rules: existing behaviour
-
-        // A pickup later than the strictest rule needs no distance or state lookups.
-        var latestRequired = Now.AddHours(rules.Max(r => r.MinAdvanceHours));
-        if (dateOnly ? DateOnly.FromDateTime(requestedPickup) >= DateOnly.FromDateTime(latestRequired) : requestedPickup >= latestRequired - grace)
-            return null;
-
-        var window = await GetPickupWindowAsync(query, cancellationToken);
-        if (!window.IsRuleBased) return null; // no matching rule: existing behaviour
-
-        var tooEarly = dateOnly
-            ? DateOnly.FromDateTime(requestedPickup) < window.EarliestPickupDate
-            : requestedPickup < window.EarliestPickupDateTime - grace;
-        return tooEarly ? (window.Message!, "PICKUP_TOO_EARLY") : null;
-    }
-
     private async Task<decimal?> NearestYardKmAsync(int? vendorId, decimal? latitude, decimal? longitude, CancellationToken cancellationToken)
     {
         if (latitude is null || longitude is null) return null;

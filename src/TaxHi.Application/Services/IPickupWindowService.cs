@@ -15,12 +15,4 @@ public interface IPickupWindowService
     /// state, interstate), or the default distance-based window when no rule applies.
     /// </summary>
     Task<PickupWindow> GetPickupWindowAsync(PickupWindowQuery query, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Server-side check of a requested pickup against the matching pickup rule. Null when allowed, when no rule matches
-    /// (existing behaviour) or when the pickup is later than any rule could require. With <paramref name="dateOnly"/> only the
-    /// date is compared; <paramref name="grace"/> tolerates the minutes a customer spends between search and payment.
-    /// </summary>
-    Task<(string Message, string Code)?> ValidatePickupAsync(
-        PickupWindowQuery query, DateTime requestedPickup, bool dateOnly, TimeSpan grace, CancellationToken cancellationToken = default);
 }

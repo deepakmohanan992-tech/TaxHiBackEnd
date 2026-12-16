@@ -209,7 +209,7 @@ public class PickupRuleTests
         Assert.Null(PickupRuleEvaluator.Evaluate(Seeded(), Trip(10m, 300m, "Kerala", (string?)null), Now).RuleType);
     }
 
-    // ------------------------------------------------------------------ service (server-side validation)
+    // ------------------------------------------------------------------ service (pickup window)
 
     private static readonly LocationToValidate Kochi = new("kochi", 9.97m, 76.28m, "The pickup location");
     private static readonly LocationToValidate Aluva = new("aluva", 10.10m, 76.35m, "The drop location");
@@ -225,44 +225,9 @@ public class PickupRuleTests
     private static PickupWindowQuery Query(LocationToValidate drop) => new(7, Kochi, [drop]);
 
     [Fact]
-    public async Task Booking_inside_the_minimum_advance_is_rejected()
-    {
-        var service = Service(Seeded());
-
-        Assert.Equal("PICKUP_TOO_EARLY", (await service.ValidatePickupAsync(Query(Aluva), Now.AddHours(3), false, TimeSpan.Zero))!.Value.Code);
-        Assert.Null(await service.ValidatePickupAsync(Query(Aluva), Now.AddHours(6), false, TimeSpan.Zero));
-
-        Assert.NotNull(await service.ValidatePickupAsync(Query(Munnar), Now.AddHours(20), false, TimeSpan.Zero));
-        Assert.Null(await service.ValidatePickupAsync(Query(Munnar), Now.AddHours(24), false, TimeSpan.Zero));
-
-        var interstate = await service.ValidatePickupAsync(Query(Chennai), Now.AddHours(48), false, TimeSpan.Zero);
-        Assert.Contains("72 hours", interstate!.Value.Message);
-        Assert.Null(await service.ValidatePickupAsync(Query(Chennai), Now.AddHours(73), false, TimeSpan.Zero));
-    }
-
-    [Fact]
-    public async Task Grace_tolerates_checkout_time()
-    {
-        var service = Service(Seeded());
-        Assert.Null(await service.ValidatePickupAsync(Query(Aluva), Now.AddHours(5.6), false, TimeSpan.FromMinutes(30)));
-        Assert.NotNull(await service.ValidatePickupAsync(Query(Aluva), Now.AddHours(5.4), false, TimeSpan.FromMinutes(30)));
-    }
-
-    [Fact]
-    public async Task Date_only_search_compares_dates()
-    {
-        var service = Service(Seeded());
-        var tomorrow = Now.Date.AddDays(1);
-        Assert.NotNull(await service.ValidatePickupAsync(Query(Chennai), tomorrow, true, TimeSpan.Zero));  // 72h -> 18 Dec
-        Assert.Null(await service.ValidatePickupAsync(Query(Chennai), Now.Date.AddDays(3), true, TimeSpan.Zero));
-        Assert.Null(await service.ValidatePickupAsync(Query(Aluva), Now.Date, true, TimeSpan.Zero));       // 6h -> still today
-    }
-
-    [Fact]
     public async Task No_rules_keeps_existing_behaviour()
     {
         var service = Service([]);
-        Assert.Null(await service.ValidatePickupAsync(Query(Chennai), Now.AddHours(1), false, TimeSpan.Zero));
         var window = await service.GetPickupWindowAsync(Query(Chennai));
         Assert.Null(window.RuleType);
         Assert.Equal(Now.AddHours(6), window.EarliestPickupDateTime); // pickup 5 km from the yard
