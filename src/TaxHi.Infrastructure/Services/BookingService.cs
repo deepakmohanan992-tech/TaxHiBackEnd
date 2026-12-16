@@ -69,6 +69,30 @@ public sealed partial class BookingService(
         if (string.IsNullOrWhiteSpace(r.DropLocation) && !string.IsNullOrEmpty(last))
             r.DropLocation = last;
 
+        // Every leg becomes one VehicleBookingDetails row. Built from the legs when the client did not send them.
+        r.MultiCityLegs ??= chained.Select((leg, i) => new MultiCityBookingLegDto
+        {
+            OrderNo = i + 1,
+            PickUpCity = leg.PickupCity?.Trim(),
+            DropCity = leg.DropoffCity?.Trim(),
+            JourneyDate = leg.PickupDate,
+            StartingTime = i == 0 ? leg.PickupTime?.ToString("HH:mm") : null
+        }).ToList();
+
+        // The booking row spans the whole trip (availability and date-range checks): up to the last leg's date.
+        if (r.MultiCityLegs.Where(l => l?.JourneyDate is not null).Select(l => l.JourneyDate!.Value).DefaultIfEmpty().Max() is { } lastDate
+            && lastDate != default)
+        {
+            if (r.DropDate is null || r.DropDate < lastDate)
+                r.DropDate = lastDate;
+            if (r.ReturnDateTime is null || DateOnly.FromDateTime(r.ReturnDateTime.Value) < lastDate)
+            {
+                var lastLeg = r.MultiCityLegs.Last(l => l?.JourneyDate == lastDate);
+                var time = TimeOnly.TryParseExact(lastLeg.EndingTime, "HH:mm", out var end) ? end : TimeOnly.FromDateTime(r.PickupDateTime);
+                r.ReturnDateTime = lastDate.ToDateTime(time);
+            }
+        }
+
         const string label = "(Multi City)";
         if (string.IsNullOrWhiteSpace(r.Route))
         {
@@ -79,6 +103,40 @@ public sealed partial class BookingService(
         {
             r.Route = r.Route.TrimEnd()[..^"(Oneway)".Length].TrimEnd() + " " + label;
         }
+    }
+
+    /// <summary>Null when the MultiCity booking legs (the VehicleBookingDetails rows) are valid, otherwise (message, error code).</summary>
+    internal static (string Message, string Code)? ValidateMultiCityBookingLegs(SaveBookingPaymentRequest r)
+    {
+        if (r.MultiCityLegs is not { Count: > 0 } legs)
+            return ("A MultiCity booking needs at least 1 leg in MultiCityLegs.", "MULTICITY_LEGS_REQUIRED");
+        if (legs.Count > MultiCityRules.MaxLegs)
+            return ($"A MultiCity trip can have at most {MultiCityRules.MaxLegs} legs.", "MULTICITY_TOO_MANY_LEGS");
+
+        DateOnly? previous = null;
+        for (var i = 0; i < legs.Count; i++)
+        {
+            var leg = legs[i];
+            var n = i + 1;
+            if (leg is null || string.IsNullOrWhiteSpace(leg.PickUpCity) || string.IsNullOrWhiteSpace(leg.DropCity))
+                return ($"Leg {n}: pickup and drop-off cities are required.", "MULTICITY_LEG_LOCATION_REQUIRED");
+            if (leg.PickUpCityId is <= 0 || leg.DropCityId is <= 0)
+                return ($"Leg {n}: city ids must be positive.", "MULTICITY_LEG_INVALID_CITY");
+            if (leg.JourneyDate is not { } date)
+                return ($"Leg {n}: journey date is required.", "MULTICITY_LEG_DATE_REQUIRED");
+            if (previous is { } before && date < before)
+                return ($"Leg {n}: journey date cannot be before the previous leg.", "MULTICITY_LEG_DATE_ORDER");
+            if ((!string.IsNullOrWhiteSpace(leg.StartingTime) && !TimeOnly.TryParseExact(leg.StartingTime, "HH:mm", out _))
+                || (!string.IsNullOrWhiteSpace(leg.EndingTime) && !TimeOnly.TryParseExact(leg.EndingTime, "HH:mm", out _)))
+                return ($"Leg {n}: times must be in HH:mm (24-hour) format.", "MULTICITY_LEG_INVALID_TIME");
+            previous = date;
+        }
+
+        if (legs[0].JourneyDate != DateOnly.FromDateTime(r.PickupDateTime))
+            return ("PickupDateTime must be on the journey date of leg 1.", "MULTICITY_LEG_DATE_MISMATCH");
+        if (r.DropDate is { } drop && drop < legs[^1].JourneyDate)
+            return ("DropDate must cover the last leg's journey date.", "INVALID_DROP_DATE");
+        return null;
     }
 
     public async Task<CommonResponse<SaveBookingPaymentResponse>> SaveBookingPaymentAsync(
@@ -531,6 +589,8 @@ public sealed partial class BookingService(
                 return ("MultiCity distance details are invalid.", "MULTICITY_INVALID_DISTANCE");
             if (r.Legs.Any(l => l?.DistanceKm is < 0 or > MaxKm))
                 return ("MultiCity leg distances are invalid.", "MULTICITY_INVALID_DISTANCE");
+            if (ValidateMultiCityBookingLegs(r) is { } invalidBookingLegs)
+                return invalidBookingLegs;
         }
         if (r.FromCityId <= 0 || r.ToCityId <= 0)
             return ("FromCityId and ToCityId are required.", "INVALID_CITY");

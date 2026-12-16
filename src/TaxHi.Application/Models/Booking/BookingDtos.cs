@@ -24,8 +24,8 @@ public sealed class SaveBookingPaymentRequest
     public int? ToCityId { get; init; }
     public string? Route { get; set; }
     public DateTime PickupDateTime { get; init; }
-    public DateTime? ReturnDateTime { get; init; }
-    public DateOnly? DropDate { get; init; }
+    public DateTime? ReturnDateTime { get; set; }
+    public DateOnly? DropDate { get; set; }
     public string PickupLocation { get; set; } = string.Empty;
     public string DropLocation { get; set; } = string.Empty;
 
@@ -69,6 +69,9 @@ public sealed class SaveBookingPaymentRequest
 
     /// <summary>MultiCity only (TripType = MultiCity): the ordered legs, stored apart from the booking row. Required with at least one leg for MultiCity; ignored for every other trip type.</summary>
     public List<TaxHi.Application.Models.MultiCityLegDto>? Legs { get; init; }
+
+    /// <summary>MultiCity only: every selected leg as one ordered VehicleBookingDetails row (city, date, start / end time). When omitted for a MultiCity booking it is built from <see cref="Legs"/>. Ignored (and never sent to the database) for every other trip type.</summary>
+    public List<MultiCityBookingLegDto>? MultiCityLegs { get; set; }
 
     // MultiCity only: the yard-to-yard distances the fare was calculated on, as availableCabListing returned them for the
     // selected vehicle (TotalCalculatedKm above is the total). Stored with the legs; ignored for every other trip type.
@@ -379,4 +382,20 @@ public sealed class BookingCancellationResult
     public decimal RefundAmount { get; set; }
     public string RefundStatus { get; set; } = "NotApplicable";
     public DateTime? CancelledDateUtc { get; set; }
+}
+
+/// <summary>One MultiCity leg as saved into dbo.VehicleBookingDetails (one row per leg, in OrderNo order).</summary>
+public sealed class MultiCityBookingLegDto
+{
+    /// <summary>1-based position of the leg; omitted = its position in the list.</summary>
+    public int? OrderNo { get; set; }
+    public int? PickUpCityId { get; set; }
+    public string? PickUpCity { get; set; }
+    public int? DropCityId { get; set; }
+    public string? DropCity { get; set; }
+    public DateOnly? JourneyDate { get; set; }
+    /// <summary>HH:mm (24-hour). Omitted = the booking's pickup time.</summary>
+    public string? StartingTime { get; set; }
+    /// <summary>HH:mm (24-hour). Omitted = the booking's return time.</summary>
+    public string? EndingTime { get; set; }
 }

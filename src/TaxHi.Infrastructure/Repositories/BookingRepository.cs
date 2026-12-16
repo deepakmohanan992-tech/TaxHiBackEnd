@@ -43,6 +43,23 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
                 ))).ToString(SaveOptions.DisableFormatting)
             : null;
 
+        // MultiCity only: one <Leg> per selected leg, saved by the procedure as ordered VehicleBookingDetails rows. NULL for every
+        // other trip type, which keeps the procedure on its single-row path.
+        var multiCityLegs = TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.MultiCityLegs is { Count: > 0 }
+            ? new XElement("Legs", request.MultiCityLegs.Select((leg, i) =>
+            {
+                var element = new XElement("Leg", new XElement("OrderNo", leg.OrderNo ?? i + 1));
+                if (leg.PickUpCityId is { } pickupId) element.Add(new XElement("PickUpCityId", pickupId));
+                if (leg.DropCityId is { } dropId) element.Add(new XElement("DropCityId", dropId));
+                element.Add(new XElement("PickUpCity", leg.PickUpCity?.Trim()));
+                element.Add(new XElement("DropCity", leg.DropCity?.Trim()));
+                if (leg.JourneyDate is { } date) element.Add(new XElement("JourneyDate", date.ToString("yyyy-MM-dd")));
+                if (!string.IsNullOrWhiteSpace(leg.StartingTime)) element.Add(new XElement("StartingTime", leg.StartingTime.Trim()));
+                if (!string.IsNullOrWhiteSpace(leg.EndingTime)) element.Add(new XElement("EndingTime", leg.EndingTime.Trim()));
+                return element;
+            })).ToString(SaveOptions.DisableFormatting)
+            : null;
+
         var parameters = new DynamicParameters();
 
         parameters.Add("ClientRequestId", request.ClientRequestId, DbType.Guid);
@@ -114,6 +131,9 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         parameters.Add("BookingNo", bookingNo, DbType.String);
         parameters.Add("TripCode", tripCode, DbType.AnsiString, size: 50);
         parameters.Add("AddOns", addOns, DbType.Xml);
+        // Sent only for MultiCity (needs USP_SaveBookingPayment_MultiCity.sql deployed); every other trip type is unchanged.
+        if (multiCityLegs is not null)
+            parameters.Add("MultiCityLegs", multiCityLegs, DbType.Xml);
         parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
         parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
         parameters.Add("AirportCharges", 0, DbType.Decimal);
