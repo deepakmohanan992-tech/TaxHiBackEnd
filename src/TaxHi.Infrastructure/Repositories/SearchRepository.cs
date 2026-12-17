@@ -123,6 +123,10 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         if (request.SkipPackageRate)
             parameters.Add("DisablePackage", true, DbType.Boolean);
 
+        // MultiCity only: full yard-to-yard loop, no rate algorithm, each vehicle's own yard. Never sent for any other trip type.
+        if (request.IsMultiCity)
+            parameters.Add("IsMultiCity", true, DbType.Boolean);
+
         var packageMode = TripModes.Normalize(request.Mode);
         if (!request.SkipPackageRate && request.LocalPackageId.HasValue && packageMode is TripModes.Local or TripModes.Oneway or TripModes.RoundTrip)
         {

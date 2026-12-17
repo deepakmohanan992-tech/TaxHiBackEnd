@@ -34,7 +34,8 @@ internal static class CabListingRequestHelper
         Mode = request.Mode,
         LocalPackageId = request.LocalPackageId,
         Legs = request.Legs,
-        SkipPackageRate = request.SkipPackageRate
+        SkipPackageRate = request.SkipPackageRate,
+        IsMultiCity = request.IsMultiCity
     };
 
     /// <summary>
@@ -78,6 +79,8 @@ internal static class MultiCityRequestHelper
         VehicleDetailsId = request.VehicleDetailsId,
         Mode = TripModes.Oneway,
         // Package-wise rates apply to Oneway and RoundTrip only; MultiCity never gets a package.
-        SkipPackageRate = true
+        SkipPackageRate = true,
+        // Full yard-to-yard loop with no rate algorithm, priced from each vehicle's own yard (USP_GetAvailableCabListing @IsMultiCity).
+        IsMultiCity = true
     };
 }

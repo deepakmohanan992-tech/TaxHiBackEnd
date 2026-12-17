@@ -58,6 +58,8 @@ public class MultiCityLoopPricingTests
         Assert.Equal(P1, search.Request.PickupLatitude);
         Assert.Equal(D2, search.Request.DropLatitude);
         Assert.True(search.Request.SkipPackageRate);
+        // MultiCity flag: the procedure bills the full loop with no rate algorithm, from each vehicle's own yard.
+        Assert.True(search.Request.IsMultiCity);
 
         var row = Assert.Single(outcome.Result!.Items);
         Assert.Equal(TripModes.MultiCity, row.TripMode);
@@ -122,6 +124,7 @@ public class MultiCityLoopPricingTests
 
         Assert.Equal(150, search.Trip!.RateAlgorithm);
         Assert.False(search.Request!.SkipPackageRate);
+        Assert.False(search.Request.IsMultiCity);
         var row = Assert.Single(outcome.Result!.Items);
         Assert.Null(row.Legs);
         Assert.Null(row.YardReturnKm);

@@ -40,4 +40,8 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
     /// <summary>Set by the API only (never read from the request body): the listing is priced by its own distance/fare logic and the automatic package-rate selection is skipped. Used for MultiCity, which is priced as a Oneway journey.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SkipPackageRate { get; init; }
+
+    /// <summary>Set by the API only (never read from the request body): MultiCity. The procedure then bills the full yard-to-yard loop with no rate algorithm, from each vehicle's own yard.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsMultiCity { get; init; }
 }
