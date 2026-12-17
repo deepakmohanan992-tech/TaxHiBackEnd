@@ -52,11 +52,9 @@ public static class LocalPackageRules
         if (trip != TripModes.Local && Math.Abs(r.BaseFare - packageRate) > Tolerance)
             return (null, null);
 
-        // The package rate is being charged, so the trip distance must be known and within the package km.
+        // The package rate is being charged, so the trip distance must be known. It is not limited to the package km.
         if (r.TotalCalculatedKm is null && trip != TripModes.Local)
             return Fail("TotalCalculatedKm is required when the package rate is charged.", "TOTAL_CALCULATED_KM_REQUIRED");
-        if (r.TotalCalculatedKm is { } km && Math.Round(km, 2) > kms)
-            return Fail($"The trip distance ({Math.Round(km, 2):0.##} km) exceeds the selected package ({kms:0.##} km).", "PACKAGE_KMS_EXCEEDED");
 
         // The fare is never taken from the client: the GST must be the package rate's GST.
         if (trip != TripModes.Local && rate.GSTPercentage is { } gst

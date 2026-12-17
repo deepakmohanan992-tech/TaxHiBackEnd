@@ -66,8 +66,8 @@ public class LocalPackageRulesTests
     }
 
     [Fact]
-    public void Km_over_package_is_rejected() =>
-        Assert.Equal("PACKAGE_KMS_EXCEEDED", LocalPackageRules.ValidateAgainst(Req(km: 80.01m), Rate()).Error!.Value.Code);
+    public void Km_over_package_is_not_rejected() =>
+        Assert.Null(LocalPackageRules.ValidateAgainst(Req(km: 80.01m), Rate()).Error);
 
     [Fact]
     public void Client_rate_and_details_must_match_database()
