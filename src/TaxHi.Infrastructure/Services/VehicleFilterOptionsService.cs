@@ -45,16 +45,28 @@ public sealed class VehicleFilterOptionsService(
         AvailableCabListingRequestDto? listingRequest,
         CancellationToken cancellationToken = default)
     {
-        var categories = await ListedCategoriesAsync(vendorId, listingRequest, forVehicleTypes: false, cancellationToken);
-        if (categories is null)
-            return await lookupRepository.GetSeatingCapacityAsync(vendorId, cancellationToken);
+        // Preferred source: the passenger seat counts (TransportVendorVehilceDetails.NoOfPassengerSeats) the listing
+        // procedure reports for the listed vehicles - the same value shown on the cards and used by the Seats filter.
+        List<int> seats;
+        var fromListing = await ListedSeatCountsAsync(vendorId, listingRequest, cancellationToken);
+        if (fromListing is not null)
+        {
+            seats = fromListing;
+        }
+        else
+        {
+            // The procedure does not report seat counts (older version): the category capacity, as before.
+            var categories = await ListedCategoriesAsync(vendorId, listingRequest, forVehicleTypes: false, cancellationToken);
+            if (categories is null)
+                return await lookupRepository.GetSeatingCapacityAsync(vendorId, cancellationToken);
 
-        var seats = categories
-            .Where(c => c.SeatingCapacity is > 0)
-            .Select(c => c.SeatingCapacity!.Value)
-            .Distinct()
-            .Order()
-            .ToList();
+            seats = categories
+                .Where(c => c.SeatingCapacity is > 0)
+                .Select(c => c.SeatingCapacity!.Value)
+                .Distinct()
+                .Order()
+                .ToList();
+        }
 
         // No listed vehicle has a capacity: an empty list (the endpoint's existing not-found response), not a lone "Any capacity".
         if (seats.Count == 0)
@@ -64,6 +76,43 @@ public sealed class VehicleFilterOptionsService(
         var options = new List<SelectedItems>(seats.Count + 1) { new() { Id = AnyCapacityId, Value = AnyCapacityName } };
         options.AddRange(seats.Select(s => new SelectedItems { Id = s, Value = $"{s} seats" }));
         return options;
+    }
+
+    /// <summary>
+    /// Distinct, ascending seat counts from the listing's SeatOptionList ('5|12'); null (no usable listing, or the
+    /// procedure returns no seat counts) means the caller should fall back. Non-numeric / non-positive parts are skipped.
+    /// </summary>
+    private async Task<List<int>?> ListedSeatCountsAsync(
+        int? vendorId,
+        AvailableCabListingRequestDto? listingRequest,
+        CancellationToken cancellationToken)
+    {
+        if (listingRequest is null || !listingRequest.HasLocations())
+            return null;
+
+        // Ignores its own (Seats) filter but keeps every other one, so choosing a seat count never hides the others.
+        var request = listingRequest.Copy(
+            currentPage: 1,
+            pageSize: 100,
+            vendorId: vendorId ?? listingRequest.VendorId,
+            vehicleType: listingRequest.VehicleType,
+            seats: AnyCapacityId);
+
+        var outcome = await cabListingService.GetAllAsync(request, MaxListingPages, cancellationToken);
+        if (!outcome.Succeeded)
+            return null;
+
+        var rows = outcome.Result!.Items ?? [];
+        if (!rows.Any(r => !string.IsNullOrWhiteSpace(r?.SeatOptionList)))
+            return null;
+
+        return rows
+            .SelectMany(r => (r?.SeatOptionList ?? string.Empty).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(p => int.TryParse(p, out var n) ? n : 0)
+            .Where(n => n > 0)
+            .Distinct()
+            .Order()
+            .ToList();
     }
 
     public Task<IReadOnlyList<SelectedItems>> GetFuelTypesAsync(CancellationToken cancellationToken = default) =>

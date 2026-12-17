@@ -25,6 +25,8 @@ public sealed class AvailableCabListing
     /// <summary>Raw procedure columns ('Id:Name|...' and '1|0'); turned into the option lists by the repository.</summary>
     [JsonIgnore] public string? FuelTypeOptionList { get; set; }
     [JsonIgnore] public string? ACOptionList { get; set; }
+    /// <summary>Raw procedure column: distinct passenger seat counts (NoOfPassengerSeats) of this vendor + category, e.g. "5|12". Not serialised.</summary>
+    [JsonIgnore] public string? SeatOptionList { get; set; }
     public string? VehicleImageURL { get; set; }
     public string? VehicleDescription { get; init; }
     public decimal? DiscountPercentage { get; init; }
