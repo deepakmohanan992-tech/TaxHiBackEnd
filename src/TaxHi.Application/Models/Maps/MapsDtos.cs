@@ -57,6 +57,6 @@ public sealed class BookingRouteDetailsDto
     public double DropLatitude { get; init; }
     public double DropLongitude { get; init; }
     public decimal GoogleDistanceKm { get; init; }
-    public int GoogleDurationMinutes { get; init; }
+    public int GoogleDurationMinutes { get; set; }
     public string? EncodedPolyline { get; init; }
 }

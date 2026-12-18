@@ -141,6 +141,7 @@ public class BookingEngineStateServiceTests
 
         public Task<CommonResponse<IReadOnlyList<PlaceSuggestionDto>>> AutocompleteAsync(PlaceAutocompleteRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<CommonResponse<decimal>> GetRoadDistanceKmAsync(double a, double b, double c, double d, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<CommonResponse<int>> GetRouteDurationMinutesAsync(double a, double b, double c, double d, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<CommonResponse<RouteResultDto>> ComputeRouteAsync(ComputeRouteRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

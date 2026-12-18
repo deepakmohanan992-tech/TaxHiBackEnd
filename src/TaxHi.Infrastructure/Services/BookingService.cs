@@ -28,7 +28,8 @@ public sealed partial class BookingService(
     ILogger<BookingService> logger,
     IBookingPackageRepository? packageRepository = null,
     IBookingLegRepository? legRepository = null,
-    IBookingEngineStateService? stateService = null) : IBookingService
+    IBookingEngineStateService? stateService = null,
+    IGoogleMapsService? mapsService = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
@@ -159,6 +160,58 @@ public sealed partial class BookingService(
         return null;
     }
 
+    /// <summary>
+    /// Driving minutes of the leg that decides @ReturnDateTime (see <see cref="ReturnDateTimeResolver"/>): Oneway / Airport / Local pickup -> drop,
+    /// RoundTrip the return leg drop -> pickup, MultiCity the last leg. The client's RouteDetails duration is used when it has one (the
+    /// availableCabListing route carries none, so it is saved as 0); otherwise Google is asked. Null when unknown: the resolver then falls
+    /// back as before, and a Google failure never fails the booking. A Local trip with a package needs no route at all.
+    /// </summary>
+    internal async Task<int?> ResolveReturnRouteMinutesAsync(SaveBookingPaymentRequest r, decimal? packageHours, CancellationToken cancellationToken)
+    {
+        var mode = TripModes.Normalize(r.TripType);
+        if (mode == TripModes.Local && packageHours is > 0)
+            return null;
+
+        double? fromLat = null, fromLng = null, toLat = null, toLng = null;
+        if (mode == TripModes.MultiCity)
+        {
+            if (r.Legs is not { Count: > 0 } legs || legs.Any(l => l is null))
+                return null;
+            var last = MultiCityRules.Chain(legs)[^1];
+            (fromLat, fromLng, toLat, toLng) = ((double?)last.PickupLatitude, (double?)last.PickupLongitude, (double?)last.DropLatitude, (double?)last.DropLongitude);
+        }
+        else if (r.RouteDetails is { } route)
+        {
+            if (route.GoogleDurationMinutes > 0)
+                return route.GoogleDurationMinutes;
+            // The return leg runs from the TO location back to the pick-up.
+            (fromLat, fromLng, toLat, toLng) = mode == TripModes.RoundTrip
+                ? (route.DropLatitude, route.DropLongitude, route.PickupLatitude, route.PickupLongitude)
+                : (route.PickupLatitude, route.PickupLongitude, route.DropLatitude, route.DropLongitude);
+        }
+
+        if (mapsService is null || fromLat is null || fromLng is null || toLat is null || toLng is null
+            || (fromLat == 0 && fromLng == 0) || (toLat == 0 && toLng == 0))
+            return null;
+
+        try
+        {
+            var response = await mapsService.GetRouteDurationMinutesAsync(fromLat.Value, fromLng.Value, toLat.Value, toLng.Value, cancellationToken);
+            var minutes = response.Success ? response.Data : 0;
+            if (minutes <= 0)
+                return null;
+            // Stored with the booking's route details too (they were saved as 0 when the client had no duration).
+            if (mode != TripModes.MultiCity && r.RouteDetails is { GoogleDurationMinutes: 0 } details)
+                details.GoogleDurationMinutes = minutes;
+            return minutes;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not look up the route duration for the return time; falling back to the pickup time.");
+            return null;
+        }
+    }
+
     public async Task<CommonResponse<SaveBookingPaymentResponse>> SaveBookingPaymentAsync(
         SaveBookingPaymentRequest request, int userId,
         CancellationToken cancellationToken = default)
@@ -208,7 +261,8 @@ public sealed partial class BookingService(
                 }
             }
 
-            ReturnDateTimeResolver.Apply(request, package?.PackageHours);
+            var routeMinutes = await ResolveReturnRouteMinutesAsync(request, package?.PackageHours, cancellationToken);
+            ReturnDateTimeResolver.Apply(request, package?.PackageHours, routeMinutes);
 
             var saved = await repository.SaveBookingPaymentAsync(request, userId, amounts!, BookingRepository.GenerateBookingNo(), BookingRepository.GetTripCode(), cancellationToken);
 

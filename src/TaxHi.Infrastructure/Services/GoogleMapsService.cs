@@ -156,6 +156,36 @@ public sealed partial class GoogleMapsService : IGoogleMapsService
         return ResponseFactory.Success(Math.Round(meters.GetInt64() / 1000m, 2), "Distance calculated.");
     }
 
+    public async Task<CommonResponse<int>> GetRouteDurationMinutesAsync(
+        double pickupLatitude, double pickupLongitude, double dropLatitude, double dropLongitude, CancellationToken cancellationToken = default)
+    {
+        if (!IsValidCoordinate(pickupLatitude, pickupLongitude) || !IsValidCoordinate(dropLatitude, dropLongitude))
+            return Fail<int>(StatusCodes.Status400BadRequest, "Latitude/longitude are not valid.", "INVALID_COORDINATES");
+        if (!IsConfigured)
+            return NotConfigured<int>();
+
+        var body = new
+        {
+            origin = new { location = new { latLng = new { latitude = pickupLatitude, longitude = pickupLongitude } } },
+            destination = new { location = new { latLng = new { latitude = dropLatitude, longitude = dropLongitude } } },
+            travelMode = "DRIVE",
+            routingPreference = "TRAFFIC_UNAWARE",
+            units = "METRIC"
+        };
+
+        using var message = BuildRequest(HttpMethod.Post, Url(RoutesBaseUrl, "directions/v2:computeRoutes"), "routes.duration");
+        message.Content = JsonContent.Create(body);
+
+        var (json, error) = await SendAsync<int>(message, "route duration", cancellationToken);
+        if (error is not null) return error;
+
+        if (!json!.Value.TryGetProperty("routes", out var routes) || routes.ValueKind != JsonValueKind.Array || routes.GetArrayLength() == 0
+            || !routes[0].TryGetProperty("duration", out var duration))
+            return Fail<int>(StatusCodes.Status404NotFound, "No drivable route was found between the selected locations.", "ROUTE_NOT_FOUND");
+
+        return ResponseFactory.Success((int)Math.Ceiling(ParseSeconds(duration.GetString()) / 60d), "Duration calculated.");
+    }
+
     public async Task<CommonResponse<RouteResultDto>> ComputeRouteAsync(
         ComputeRouteRequest request, CancellationToken cancellationToken = default)
     {
