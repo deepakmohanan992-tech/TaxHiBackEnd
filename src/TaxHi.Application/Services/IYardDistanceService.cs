@@ -11,4 +11,12 @@ public interface IYardDistanceService
     /// </summary>
     Task<IReadOnlyList<YardDistance>> GetYardDistancesAsync(
         AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Like <see cref="GetYardDistancesAsync"/>, but only for yards that have a location and at least one active vehicle,
+    /// so vehicles without a yard location never decide the pickup lead time.
+    /// </summary>
+    Task<IReadOnlyList<YardDistance>> GetVehicleYardDistancesAsync(
+        AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default) =>
+        GetYardDistancesAsync(request, trip, cancellationToken);
 }

@@ -15,8 +15,12 @@ public interface ISearchRepository
         IReadOnlyList<YardDistance>? yardDistances = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Active yards (TransportVendorYard) of one vendor, or of every vendor when <paramref name="vendorId"/> is null.</summary>
-    Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Active yards (TransportVendorYard) of one vendor, or of every vendor when <paramref name="vendorId"/> is null. With
+    /// <paramref name="onlyYardsWithVehicles"/> only yards that have a location and at least one active vehicle are returned
+    /// (pickup lead time).
+    /// </summary>
+    Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default, bool onlyYardsWithVehicles = false);
 
     /// <summary>ReturnTripRatePerc of the vendor (TaxHiBEVendorConfig), or null when the vendor has no config row.</summary>
     Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default);

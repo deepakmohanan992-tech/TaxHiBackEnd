@@ -74,8 +74,9 @@ public sealed class PickupWindowService(
             PickupLongitude = longitude
         };
 
-        // RoundTrip never measures the drop -> yard leg, so only the yard -> location distance is looked up.
-        var distances = await yardDistanceService.GetYardDistancesAsync(request, new TripContext(TripModes.RoundTrip, 0), cancellationToken);
+        // RoundTrip never measures the drop -> yard leg, so only the yard -> location distance is looked up. Only yards with a
+        // location and at least one active vehicle count; vehicles without a yard location are left out of the lead time.
+        var distances = await yardDistanceService.GetVehicleYardDistancesAsync(request, new TripContext(TripModes.RoundTrip, 0), cancellationToken);
         return distances.Where(d => d.ToPickupKm is not null).Select(d => d.ToPickupKm).Min();
     }
 }

@@ -222,11 +222,11 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             return yard;
         })).ToString(SaveOptions.DisableFormatting);
 
-    public async Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default, bool onlyYardsWithVehicles = false)
     {
         var command = new CommandDefinition(
             commandText: "USP_GetVendorYards",
-            parameters: new { VendorId = vendorId },
+            parameters: new { VendorId = vendorId, OnlyYardsWithVehicles = onlyYardsWithVehicles },
             commandType: CommandType.StoredProcedure,
             cancellationToken: cancellationToken);
         return (await connection.QueryAsync<VendorYard>(command)).AsList();

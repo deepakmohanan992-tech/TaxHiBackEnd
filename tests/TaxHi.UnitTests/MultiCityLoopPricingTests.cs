@@ -196,7 +196,7 @@ public class MultiCityLoopPricingTests
             });
         }
 
-        public Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default) =>
+        public Task<IReadOnlyList<VendorYard>> GetVendorYardsAsync(int? vendorId, CancellationToken cancellationToken = default, bool onlyYardsWithVehicles = false) =>
             Task.FromResult<IReadOnlyList<VendorYard>>([new VendorYard { YardId = 1, VendorId = 3, Latitude = YardLat, Longitude = 0m }]);
 
         public Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default)

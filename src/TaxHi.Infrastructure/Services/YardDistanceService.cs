@@ -16,9 +16,16 @@ public sealed class YardDistanceService(
     internal const int NoReturnLegAlgorithm = TripContextService.DefaultRateAlgorithm;
 
     public async Task<IReadOnlyList<YardDistance>> GetYardDistancesAsync(
-        AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default)
+        AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default) =>
+        await MeasureAsync(await searchRepository.GetVendorYardsAsync(request.VendorId, cancellationToken), request, trip, cancellationToken);
+
+    public async Task<IReadOnlyList<YardDistance>> GetVehicleYardDistancesAsync(
+        AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default) =>
+        await MeasureAsync(await searchRepository.GetVendorYardsAsync(request.VendorId, cancellationToken, onlyYardsWithVehicles: true), request, trip, cancellationToken);
+
+    private async Task<IReadOnlyList<YardDistance>> MeasureAsync(
+        IReadOnlyList<VendorYard> yards, AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken)
     {
-        var yards = await searchRepository.GetVendorYardsAsync(request.VendorId, cancellationToken);
         if (yards.Count == 0)
         {
             logger.LogWarning("No active yard found for vendor {VendorId}.", request.VendorId);
