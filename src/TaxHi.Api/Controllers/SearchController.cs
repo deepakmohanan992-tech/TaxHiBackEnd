@@ -141,6 +141,60 @@ public sealed class SearchController(
         });
     }
 
+    // Same window as the GET, for a trip with several stops (MultiCity: every leg's drop-off, in order). Each stop is a drop /
+    // waypoint for the rules, so an interstate stop on any leg needs the interstate lead time and a far stop makes the trip
+    // outstation. At most MaxPickupWindowStops stops; stops with neither coordinates nor a place id are ignored.
+    private const int MaxPickupWindowStops = 20;
+
+    [HttpPost("pickupWindow")]
+    public async Task<ActionResult<CommonResponse<PickupWindow>>> PostPickupWindow(
+        [FromBody] PickupWindowRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        if (request.PickupLatitude is null or < -90 or > 90 || request.PickupLongitude is null or < -180 or > 180)
+        {
+            return BadRequest(new CommonResponse<PickupWindow>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status400BadRequest,
+                Message = "PickupLatitude (-90 to 90) and PickupLongitude (-180 to 180) are required.",
+                ErrorCode = "INVALID_PICKUP_COORDINATES"
+            });
+        }
+
+        var stops = (request.Stops ?? [])
+            .Where(s => s is not null && (s.Latitude.HasValue || s.Longitude.HasValue || !string.IsNullOrWhiteSpace(s.PlaceId)))
+            .ToList();
+        if (stops.Count > MaxPickupWindowStops || request.PickupPlaceId?.Length > 300
+            || stops.Any(s => s.Latitude.HasValue != s.Longitude.HasValue || s.Latitude is < -90 or > 90 || s.Longitude is < -180 or > 180
+                || s.PlaceId?.Length > 300))
+        {
+            return BadRequest(new CommonResponse<PickupWindow>
+            {
+                Success = false,
+                StatusCode = StatusCodes.Status400BadRequest,
+                Message = $"Each stop needs Latitude (-90 to 90) and Longitude (-180 to 180) together; place ids are at most 300 characters; at most {MaxPickupWindowStops} stops.",
+                ErrorCode = "INVALID_STOP_COORDINATES"
+            });
+        }
+
+        var others = stops
+            .Select((s, i) => new LocationToValidate(string.IsNullOrWhiteSpace(s.PlaceId) ? null : s.PlaceId.Trim(), s.Latitude, s.Longitude, $"Stop {i + 1}"))
+            .ToList();
+        var query = new PickupWindowQuery(userContext.VendorId,
+            new LocationToValidate(string.IsNullOrWhiteSpace(request.PickupPlaceId) ? null : request.PickupPlaceId.Trim(),
+                request.PickupLatitude, request.PickupLongitude, "The pickup location"),
+            others);
+        var window = await pickupWindowService.GetPickupWindowAsync(query, cancellationToken);
+        return Ok(new CommonResponse<PickupWindow>
+        {
+            Success = true,
+            StatusCode = StatusCodes.Status200OK,
+            Message = "Pickup window retrieved successfully.",
+            Data = window
+        });
+    }
+
     // Active pickup rules of the vendor's active states (TaxhiBEPickupRules joined to TaxhiBEStatesForBookingEngine), with the
     // state name, rule type and a display label derived from them. An empty list means the default pickup window applies,
     // so this is always a 200. The vendor comes from the vendorId query parameter.

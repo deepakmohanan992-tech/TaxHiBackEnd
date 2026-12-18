@@ -268,6 +268,31 @@ public class PickupRuleTests
         Assert.Equal(24, window.MinAdvanceHours);
     }
 
+    // MultiCity: every leg's drop-off is a stop. Leg 1 alone (Kochi -> Aluva) is local (6 h); a later leg decides the window.
+    [Fact]
+    public async Task MultiCity_later_leg_to_another_state_needs_the_interstate_lead_time()
+    {
+        var window = await Service(Seeded()).GetPickupWindowAsync(new PickupWindowQuery(7, Kochi, [Aluva, Chennai]));
+        Assert.Equal(PickupRuleTypes.Interstate, window.RuleType);
+        Assert.Equal(Now.AddHours(72), window.EarliestPickupDateTime);
+    }
+
+    [Fact]
+    public async Task MultiCity_later_leg_beyond_the_local_radius_is_outstation()
+    {
+        var window = await Service(Seeded()).GetPickupWindowAsync(new PickupWindowQuery(7, Kochi, [Aluva, Munnar]));
+        Assert.Equal(PickupRuleTypes.WithinState, window.RuleType);
+        Assert.Equal(Now.AddHours(24), window.EarliestPickupDateTime);
+    }
+
+    [Fact]
+    public async Task MultiCity_all_legs_local_stays_local()
+    {
+        var window = await Service(Seeded()).GetPickupWindowAsync(new PickupWindowQuery(7, Kochi, [Aluva, Kochi]));
+        Assert.Equal(PickupRuleTypes.LocalRadius, window.RuleType);
+        Assert.Equal(Now.AddHours(6), window.EarliestPickupDateTime);
+    }
+
     private sealed class FakeRules(List<PickupRule> rules) : IPickupRuleService
     {
         public Task<IReadOnlyList<PickupRule>> GetActiveRulesAsync(int? vendorId, CancellationToken cancellationToken = default) =>
