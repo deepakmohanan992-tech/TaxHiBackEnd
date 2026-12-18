@@ -105,6 +105,26 @@ public sealed partial class BookingService(
         }
     }
 
+    /// <summary>
+    /// Null when the RoundTrip dates are valid. The return time must not precede the pickup, DropDate (when sent) must be the
+    /// return date, and the trip is limited to <see cref="RoundTripDays.MaxDays"/> day rows (one VehicleBookingDetails row per day).
+    /// </summary>
+    internal static (string Message, string Code)? ValidateRoundTrip(SaveBookingPaymentRequest r)
+    {
+        var pickup = RoundTripDays.ToLocalWallClock(r.PickupDateTime);
+        if (r.ReturnDateTime is { } ret)
+        {
+            var local = RoundTripDays.ToLocalWallClock(ret);
+            if (local < pickup)
+                return ("ReturnDateTime cannot be before PickupDateTime.", "INVALID_RETURN_DATETIME");
+            if (r.DropDate is { } drop && drop != DateOnly.FromDateTime(local))
+                return ("DropDate must be the date of ReturnDateTime for a round trip.", "INVALID_DROP_DATE");
+        }
+        if (RoundTripDays.Count(r.PickupDateTime, r.DropDate, r.ReturnDateTime) > RoundTripDays.MaxDays)
+            return ($"A round trip can span at most {RoundTripDays.MaxDays} days.", "ROUNDTRIP_TOO_LONG");
+        return null;
+    }
+
     /// <summary>Null when the MultiCity booking legs (the VehicleBookingDetails rows) are valid, otherwise (message, error code).</summary>
     internal static (string Message, string Code)? ValidateMultiCityBookingLegs(SaveBookingPaymentRequest r)
     {
@@ -187,6 +207,8 @@ public sealed partial class BookingService(
                     package = validated.Package;
                 }
             }
+
+            ReturnDateTimeResolver.Apply(request, package?.PackageHours);
 
             var saved = await repository.SaveBookingPaymentAsync(request, userId, amounts!, BookingRepository.GenerateBookingNo(), BookingRepository.GetTripCode(), cancellationToken);
 
@@ -598,6 +620,8 @@ public sealed partial class BookingService(
             return ("PickupDateTime must be in the future.", "INVALID_PICKUP_DATETIME");
         if (r.DropDate is { } drop && drop < DateOnly.FromDateTime(r.PickupDateTime))
             return ("DropDate cannot be before the pickup date.", "INVALID_DROP_DATE");
+        if (TripModes.Normalize(r.TripType) == TripModes.RoundTrip && ValidateRoundTrip(r) is { } invalidRoundTrip)
+            return invalidRoundTrip;
         if (string.IsNullOrWhiteSpace(r.PickupLocation) || string.IsNullOrWhiteSpace(r.DropLocation))
             return ("PickupLocation and DropLocation are required.", "INVALID_LOCATION");
         if (r.RouteDetails is { } route && !IsValidRoute(route))
