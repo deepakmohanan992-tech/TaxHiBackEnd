@@ -80,7 +80,7 @@ public static class PickupRuleEvaluator
     /// <summary>
     /// Order: Interstate (any location in the rule's state; largest MinAdvanceHours wins), then Local (pickup and every other
     /// location within the radius, all in the rule's state), then Outstation within the state (all locations in the state and the
-    /// trip NOT within the radius). No active rules, or no match: the existing <see cref="PickupWindowPolicy"/> window.
+    /// trip NOT within the radius, however far). No active rules, or no match: the existing <see cref="PickupWindowPolicy"/> window.
     /// </summary>
     public static PickupWindow Evaluate(IReadOnlyList<PickupRule> rules, PickupTripFacts facts, DateTime now)
     {
@@ -123,10 +123,11 @@ public static class PickupRuleEvaluator
         if (local is not null) return local;
 
         // Outstation within the state: everything in the state, and the trip is not a local one (beyond the radius, or unmeasurable).
+        // There is no upper distance limit: every in-state trip beyond the local boundary is outstation, so a long trip within the
+        // state never drops back to the legacy distance window (which gave 6 h for a near pickup with a far drop).
         return active
             .Where(r => r.RuleTypeId == (int)PickupRuleTypeId.OutstationWithinState && allStatesKnown && AllIn(r)
-                && !IsWithinRadius(facts, RadiusOf(r, active))
-                && IsWithinOuterLimit(facts, OuterLimitOf(r, active)))
+                && !IsWithinRadius(facts, RadiusOf(r, active)))
             .OrderByDescending(r => r.MinAdvanceHours)
             .FirstOrDefault();
     }
@@ -145,27 +146,6 @@ public static class PickupRuleEvaluator
         : rules.Where(r => r.StateId == rule.StateId && r.RadiusKm is > 0
                 && r.RuleTypeId is (int)PickupRuleTypeId.LocalPickupsAndDrops or (int)PickupRuleTypeId.OutstationWithinState)
             .Select(r => r.RadiusKm!.Value).DefaultIfEmpty(DefaultRadiusKm).Min();
-
-    /// <summary>
-    /// Farthest distance an Outstation rule covers: its own RadiusKm when the state also has an active Local rule with a radius
-    /// (that rule owns the local / outstation boundary, so the Outstation radius is the outer limit). Null = no limit: a rule
-    /// with no RadiusKm, or one that is itself the boundary because the state has no Local rule.
-    /// </summary>
-    public static decimal? OuterLimitOf(PickupRule rule, IReadOnlyList<PickupRule> rules) =>
-        rule.RuleTypeId == (int)PickupRuleTypeId.OutstationWithinState
-            && rule.RadiusKm is > 0
-            && rules.Any(r => r.StateId == rule.StateId && r.RuleTypeId == (int)PickupRuleTypeId.LocalPickupsAndDrops && r.RadiusKm is > 0)
-            ? rule.RadiusKm
-            : null;
-
-    /// <summary>
-    /// False when the pickup, or the drop / a waypoint, is measured and beyond <paramref name="limitKm"/>: the Outstation rule
-    /// does not cover that trip and the default pickup window applies. Unmeasured distances (null) cannot disprove it.
-    /// </summary>
-    public static bool IsWithinOuterLimit(PickupTripFacts facts, decimal? limitKm) =>
-        limitKm is not { } limit
-        || ((facts.YardToPickupKm is not { } pickupKm || pickupKm <= limit)
-            && (!facts.HasOtherLocations || facts.YardToFarthestOtherKm is not { } otherKm || otherKm <= limit));
 
     /// <summary>Pickup and every other location measured and within <paramref name="radiusKm"/> of the nearest yard.</summary>
     public static bool IsWithinRadius(PickupTripFacts facts, decimal radiusKm) =>

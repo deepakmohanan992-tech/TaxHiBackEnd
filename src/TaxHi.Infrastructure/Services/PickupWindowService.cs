@@ -46,7 +46,7 @@ public sealed class PickupWindowService(
         decimal? farthestOtherKm = null;
         decimal? maxRadius = rules
             .Where(r => r.RuleTypeId is (int)PickupRuleTypeId.LocalPickupsAndDrops or (int)PickupRuleTypeId.OutstationWithinState)
-            .Select(r => (decimal?)Math.Max(PickupRuleEvaluator.RadiusOf(r, rules), PickupRuleEvaluator.OuterLimitOf(r, rules) ?? 0))
+            .Select(r => (decimal?)PickupRuleEvaluator.RadiusOf(r, rules))
             .Max();
         if (query.OtherLocations.Count > 0 && maxRadius is { } radius && pickupKm is { } km && km <= radius)
         {
