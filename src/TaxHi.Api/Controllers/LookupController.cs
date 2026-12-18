@@ -25,12 +25,15 @@ public sealed class LookupController(
         return StatusCode(response.StatusCode, response);
     }
 
-    /// <summary>Vendor name for the current request's vendor (the vendorId from the user context, not a parameter).</summary>
+    /// <summary>
+    /// Name and logo URL (null when the vendor has none) of the current request's vendor (the vendorId from the user
+    /// context, not a parameter).
+    /// </summary>
     [AllowAnonymous]
-    [HttpGet("vendorName")]
-    public async Task<ActionResult<CommonResponse<VendorDetails>>> GetVendorName(CancellationToken cancellationToken)
+    [HttpGet("vendor")]
+    public async Task<ActionResult<CommonResponse<VendorDetails>>> GetVendor(CancellationToken cancellationToken)
     {
-        var response = await vendorService.GetVendorNameAsync(userContext.VendorId, cancellationToken);
+        var response = await vendorService.GetVendorAsync(userContext.VendorId, cancellationToken);
         return StatusCode(response.StatusCode, response);
     }
 

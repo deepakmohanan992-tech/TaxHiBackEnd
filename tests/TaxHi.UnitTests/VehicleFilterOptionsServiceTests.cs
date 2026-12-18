@@ -139,6 +139,6 @@ public class VehicleFilterOptionsServiceTests
 
         public Task<IReadOnlyList<SelectedItems>> GetLocalPackagesAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 
-        public Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<VendorDetails?> GetVendorAsync(int vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
 }

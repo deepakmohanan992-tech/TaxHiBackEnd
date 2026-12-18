@@ -107,8 +107,9 @@ public sealed class LookupRepository(IDbConnection connection) : ILookupReposito
         return (await connection.QueryAsync<SelectedItems>(command)).AsList();
     }
 
-    public async Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default)
+    public async Task<VendorDetails?> GetVendorAsync(int vendorId, CancellationToken cancellationToken = default)
     {
+        // VendorId, VendorName, LogFileName; see database/USP_GetVendorName.sql.
         var command = new CommandDefinition(
             commandText: "USP_GetVendorName",
             parameters: VendorParameters(vendorId),

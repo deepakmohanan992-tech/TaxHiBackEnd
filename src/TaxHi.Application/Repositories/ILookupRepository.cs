@@ -25,6 +25,9 @@ public interface ILookupRepository
     /// <summary>Active fuel types from dbo.FuelTypeMaster (Id = FuelTypeId, Value = FuelTypeName), by name.</summary>
     Task<IReadOnlyList<SelectedItems>> GetFuelTypesAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>The vendor from dbo.TransportVendorMaster, or null when no vendor has this id.</summary>
-    Task<VendorDetails?> GetVendorNameAsync(int vendorId, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// The vendor from dbo.TransportVendorMaster with its logo file name (dbo.TaxhiBEVendorConfig.LogFileName),
+    /// or null when no vendor has this id.
+    /// </summary>
+    Task<VendorDetails?> GetVendorAsync(int vendorId, CancellationToken cancellationToken = default);
 }

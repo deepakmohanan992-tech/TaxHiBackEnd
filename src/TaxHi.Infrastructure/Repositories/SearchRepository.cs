@@ -13,15 +13,7 @@ namespace TaxHi.Infrastructure.Repositories;
 public sealed class SearchRepository(IDbConnection connection, IConfiguration configuration) : ISearchRepository
 {
     /// <summary>ImageBaseUrl + the stored image value, with exactly one slash between them. Absolute URLs are left alone.</summary>
-    private string? BuildImageUrl(string? image)
-    {
-        var baseUrl = configuration["ImageBaseUrl"];
-        if (string.IsNullOrWhiteSpace(image) || string.IsNullOrWhiteSpace(baseUrl)) return image;
-        image = image.Trim();
-        if (Uri.TryCreate(image, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-            return image;
-        return baseUrl.Trim().TrimEnd('/') + "/" + image.TrimStart('/');
-    }
+    private string? BuildImageUrl(string? image) => CombineUrl(configuration["ImageBaseUrl"], image);
 
     public async Task<PagedResult<SelectedItems>> GetOutstationLocationsBySearchAsync(
         LocationSearchRequestDto request,
