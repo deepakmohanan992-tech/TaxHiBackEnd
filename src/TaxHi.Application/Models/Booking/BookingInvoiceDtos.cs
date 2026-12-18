@@ -38,6 +38,8 @@ public sealed class BookingInvoiceDto
     public DateTime? DropDate { get; set; }
     public string? FromCity { get; set; }
     public string? ToCity { get; set; }
+    /// <summary>MultiCity bookings only: the stored legs in order (null for every other trip type).</summary>
+    public List<TaxHi.Application.Models.MultiCityLegDto>? Legs { get; set; }
 
     // Vehicle
     public string? VehicleName { get; set; }

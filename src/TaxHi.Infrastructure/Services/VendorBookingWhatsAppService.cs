@@ -9,6 +9,7 @@ using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
 using TaxHi.Infrastructure.Helpers;
+using TaxHi.Infrastructure.Template;
 
 namespace TaxHi.Infrastructure.Services;
 
@@ -113,11 +114,11 @@ public sealed class VendorBookingWhatsAppService : IVendorBookingWhatsAppService
             Clean(d.VendorName, "Partner"),
             Clean(d.BookingNo, NotAvailable),
             Clean(TripModes.DisplayName(d.TripType), "Cab"),
-            pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? NotAvailable,
+            MultiCityItinerary.IsMultiCity(d) && MultiCityItinerary.TravelDates(d) is { } travelDates ? travelDates : pickup?.ToString("d MMM yyyy", CultureInfo.InvariantCulture) ?? NotAvailable,
             pickup?.ToString("h:mm tt", CultureInfo.InvariantCulture) ?? NotAvailable,
-            Clean(d.PickupLocation, Clean(d.PickupCity, NotAvailable)),
+            MultiCityItinerary.IsMultiCity(d) ? "FROM " + Clean(MultiCityItinerary.Origin(d), NotAvailable) : Clean(d.PickupLocation, Clean(d.PickupCity, NotAvailable)),
             // Local / package trips have no drop: say so instead of leaving the slot empty (WhatsApp rejects empty variables).
-            Clean(d.DropLocation, Clean(d.DropCity, "Not applicable")),
+            MultiCityItinerary.IsMultiCity(d) ? Clean(MultiCityItinerary.Destination(d), "Not applicable") : Clean(d.DropLocation, Clean(d.DropCity, "Not applicable")),
             Clean(d.CustomerName, "Customer"),
             Clean(d.CustomerPhone, NotAvailable),
             Clean(d.CarType, NotAvailable),

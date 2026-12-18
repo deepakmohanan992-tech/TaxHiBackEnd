@@ -53,6 +53,7 @@ public sealed class VendorInvoiceDocument(
         Detail(col, "Driver", data.DriverName, skipIfEmpty: true);
         Detail(col, "Booked on", Date(data.CreatedDate));
         Detail(col, "Status", data.BookingStatus);
+        Itinerary(col, data);
 
         Section(col, "Fare breakdown", top: 26);
         Amount(col, "Base fare", data.BaseFare, rule: true);

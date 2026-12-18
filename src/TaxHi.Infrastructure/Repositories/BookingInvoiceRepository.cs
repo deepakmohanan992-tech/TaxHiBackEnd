@@ -1,12 +1,13 @@
 using System.Data;
 using Dapper;
+using TaxHi.Application.Models;
 using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Repositories;
 using TaxHi.Infrastructure.Common;
 
 namespace TaxHi.Infrastructure.Repositories;
 
-public sealed class BookingInvoiceRepository(IDbConnection connection) : IBookingInvoiceRepository
+public sealed class BookingInvoiceRepository(IDbConnection connection, IBookingLegRepository? legRepository = null) : IBookingInvoiceRepository
 {
     // TaxHiBEBookings.BookingId is INT; anything larger cannot exist.
     private static bool FitsInt(long id) => id is > 0 and <= int.MaxValue;
@@ -27,6 +28,21 @@ public sealed class BookingInvoiceRepository(IDbConnection connection) : IBookin
 
         invoice.AddOns = (await results.ReadAsync<BookingInvoiceAddOnDto>()).AsList();
         invoice.Payments = (await results.ReadAsync<BookingInvoicePaymentDto>()).AsList();
+
+        // MultiCity only: the stored legs for the day-wise itinerary. A failure leaves Legs null; the voucher is still produced.
+        if (legRepository is not null && TripModes.Normalize(invoice.TripType) == TripModes.MultiCity)
+        {
+            try
+            {
+                var legs = await legRepository.GetBookingLegsAsync([bookingId], cancellationToken);
+                if (legs.TryGetValue(bookingId, out var booking) && booking.Legs.Count > 0)
+                    invoice.Legs = booking.Legs;
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+
         return invoice;
     }
 

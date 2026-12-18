@@ -52,7 +52,7 @@ public static class BookingVendorConfirmationEmailTemplate
         Row(sb, "Booking reference", d.BookingNo);
         Row(sb, "Guest", Or(d.CustomerName, "-"));
         Row(sb, copy.PhoneLabel, copy.PhoneValue);
-        Row(sb, "Trip", string.Join(" → ", new[] { Or(d.PickupCity, "-"), Or(d.DropCity, "-") }) + (string.IsNullOrWhiteSpace(d.TripType) ? "" : $" ({TripModes.DisplayName(d.TripType)!.Trim()})"));
+        Row(sb, "Trip", string.Join(" → ", MultiCityItinerary.IsMultiCity(d) ? new[] { Or(MultiCityItinerary.Origin(d), "-"), Or(MultiCityItinerary.Destination(d), "-") } : new[] { Or(d.PickupCity, "-"), Or(d.DropCity, "-") }) + (string.IsNullOrWhiteSpace(d.TripType) ? "" : $" ({TripModes.DisplayName(d.TripType)!.Trim()})"));
         Row(sb, "Pickup time", d.PickupDateTime?.ToString("dd-MM-yyyy hh:mm tt", CultureInfo.InvariantCulture) ?? "-");
         Row(sb, "Pickup location", Or(d.PickupLocation, "-"));
         Row(sb, "Drop location", Or(d.DropLocation, "-"));

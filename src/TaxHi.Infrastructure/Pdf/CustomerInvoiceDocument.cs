@@ -57,6 +57,7 @@ public sealed class CustomerInvoiceDocument(
         }
         Detail(col, "Booked on", Date(data.CreatedDate));
         Detail(col, "Status", data.BookingStatus);
+        Itinerary(col, data);
 
         Section(col, "Payment", top: 26);
         Amount(col, "Base fare", data.BaseFare, muted: true, size: 8.5f, rule: true);

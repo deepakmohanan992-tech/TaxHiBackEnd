@@ -33,4 +33,7 @@ public sealed class BookingConfirmationEmailDto
     public string? ReservationStaffEmail { get; set; }
     public string? ContactPersonEmail { get; set; }
     public string? ContactPersonMobile { get; set; }
+
+    /// <summary>MultiCity bookings only: the stored legs in order (null for every other trip type).</summary>
+    public List<TaxHi.Application.Models.MultiCityLegDto>? Legs { get; set; }
 }

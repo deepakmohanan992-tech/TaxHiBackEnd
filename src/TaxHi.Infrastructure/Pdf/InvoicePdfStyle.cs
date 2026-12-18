@@ -478,8 +478,34 @@ internal static class InvoicePdfStyle
             : NormalizePdfText(place.Split(',')[0].Trim());
 
     public static string Route(BookingInvoiceDto d) =>
+        d.Legs is { Count: > 0 } legs && TaxHi.Application.Models.TripModes.Normalize(d.TripType) == TaxHi.Application.Models.TripModes.MultiCity
+            ? $"{FirstSegment(legs[0].PickupCity) ?? FirstSegment(d.FromCity) ?? FirstSegment(d.PickupLocation) ?? "—"} → " +
+              $"{FirstSegment(legs[^1].DropoffCity) ?? FirstSegment(d.DropLocation) ?? FirstSegment(d.ToCity) ?? "—"}"
+            : RouteDefault(d);
+
+    private static string RouteDefault(BookingInvoiceDto d) =>
         $"{FirstSegment(d.FromCity) ?? FirstSegment(d.PickupLocation) ?? "—"} → " +
         $"{FirstSegment(d.ToCity) ?? FirstSegment(d.DropLocation) ?? "—"}";
+
+    /// <summary>MultiCity only: the travel dates and every day of the itinerary. Adds nothing for any other trip type or without legs.</summary>
+    public static void Itinerary(ColumnDescriptor col, BookingInvoiceDto d)
+    {
+        if (TaxHi.Application.Models.TripModes.Normalize(d.TripType) != TaxHi.Application.Models.TripModes.MultiCity || d.Legs is not { Count: > 0 } legs)
+            return;
+
+        var days = TaxHi.Infrastructure.Template.MultiCityItinerary.Days(legs, d.PickupDateTime, legs[0].PickupCity);
+        if (days.Count == 0) return;
+
+        Section(col, "Itinerary", top: 26);
+        var start = d.PickupDateTime is { } p ? DateOnly.FromDateTime(p) : legs[0].PickupDate;
+        var end = legs.LastOrDefault(l => l.PickupDate.HasValue)?.PickupDate;
+        if (start is { } s)
+            Detail(col, "Travel dates", end is { } e && e > s
+                ? $"{TaxHi.Infrastructure.Template.MultiCityItinerary.FormatDate(s)} to {TaxHi.Infrastructure.Template.MultiCityItinerary.FormatDate(e)}"
+                : TaxHi.Infrastructure.Template.MultiCityItinerary.FormatDate(s));
+        foreach (var (day, plan) in days)
+            Detail(col, day, NormalizePdfText(plan));
+    }
 
     public static string? TripTypeText(string? tripType) =>
         tripType?.Trim().ToLowerInvariant() switch
