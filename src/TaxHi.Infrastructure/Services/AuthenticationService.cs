@@ -102,7 +102,10 @@ public sealed class AuthenticationService(
             UserType = "Registered",
             UserId = user.UserId,
             MobileNumber = user.MobileNumber,
-            IsGuest = false
+            IsGuest = false,
+            // The vendor the account was created under (null when usp_GetUserById does not return it), so the
+            // client can tell whether this session belongs to the vendor it is showing.
+            VendorId = user.VendorId
         }, "Session context retrieved successfully.");
     }
 
