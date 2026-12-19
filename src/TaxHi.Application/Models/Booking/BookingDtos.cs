@@ -161,6 +161,9 @@ public sealed class BookingDto
     public decimal AdvancePaidAmount { get; set; }
     public decimal BalanceDueAmount { get; set; }
 
+    /// <summary>The booking's own vendor contact (TransportVendorMaster.ContactPersonMobile); null when none is stored.</summary>
+    public string? VendorContactNumber { get; set; }
+
     // UI action flags
     public bool CanCancel { get; set; }
     public bool CanEdit { get; set; }
