@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddHttpClient<IPaymentService, PaymentService>();
         services.AddHttpClient(PaymentService.WebhookHealthClientName).RemoveAllLoggers();
         services.AddHttpClient<IGoogleMapsService, GoogleMapsService>();
+        services.AddHttpClient<ICountryCodeService, CountryCodeService>();
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
         services.AddScoped<IPickupWindowService, PickupWindowService>();
