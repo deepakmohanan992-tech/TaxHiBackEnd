@@ -77,7 +77,7 @@ public sealed class SearchController(
         });
     }
 
-    // Active airport terminals under the vendor's sector (popular first). The vendor comes from the vendorId
+    // Active airport terminals assigned to the vendor's active vehicles, each once (popular first). The vendor comes from the vendorId
     // query parameter, read through IUserContext exactly like the lookup endpoints; paging/search from PaginationRequest.
     [HttpGet("airportTerminals")]
     public async Task<ActionResult<CommonResponse<PagedResult<AirportTerminalItem>>>> GetAirportTerminals(

@@ -25,7 +25,7 @@ public interface ISearchRepository
     /// <summary>ReturnTripRatePerc of the vendor (TaxHiBEVendorConfig), or null when the vendor has no config row.</summary>
     Task<decimal?> GetReturnTripRatePercAsync(int vendorId, CancellationToken cancellationToken = default);
 
-    /// <summary>Active airport terminals of the sector the vendor belongs to, popular first, searchable and paginated.</summary>
+    /// <summary>Active airport terminals assigned to the vendor's active vehicles (deduplicated), popular first, searchable and paginated.</summary>
     Task<PagedResult<AirportTerminalItem>> GetAirportTerminalsAsync(
         int vendorId,
         PaginationRequest request,
