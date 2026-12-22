@@ -94,6 +94,18 @@ public class BookingCancellationTests
     }
 
     [Fact]
+    public async Task Otp_send_failure_is_reported_to_the_caller()
+    {
+        var rig = CreateRig(Ctx(48));
+        rig.Notifier.Accept = false;
+
+        var response = await rig.Service.SendCancellationOtpAsync(new SendCancellationOtpRequest { BookingId = 5 }, 7);
+
+        Assert.False(response.Success);
+        Assert.Equal("OTP_SEND_FAILED", response.ErrorCode);
+    }
+
+    [Fact]
     public async Task Otp_response_returns_the_masked_mobile()
     {
         var rig = CreateRig(Ctx(48));
@@ -274,7 +286,8 @@ public class BookingCancellationTests
     private sealed class FakeNotifier : IOtpNotifier
     {
         public int Sent;
-        public Task<bool> SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default) { Sent++; return Task.FromResult(true); }
+        public bool Accept = true;
+        public Task<bool> SendAsync(string mobileNumber, string purpose, string otp, CancellationToken cancellationToken = default) { Sent++; return Task.FromResult(Accept); }
     }
 
     private sealed class FakeAuthRepo : IAuthenticationRepository

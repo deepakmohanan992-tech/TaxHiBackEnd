@@ -24,7 +24,9 @@ public sealed class BookingConfirmationEmailService(
     IBookingConfirmationWhatsAppService whatsAppService,
     IVendorBookingWhatsAppService vendorWhatsAppService,
     IConfiguration configuration,
-    ILogger<BookingConfirmationEmailService> logger) : IBookingConfirmationEmailService
+    ILogger<BookingConfirmationEmailService> logger,
+    IBookingCancellationWhatsAppService? cancellationWhatsAppService = null,
+    IBookingCancellationSmsService? cancellationSmsService = null) : IBookingConfirmationEmailService
 {
 
     /// <summary>Same vendor Gmail identity, branding and CC rule as the confirmation; no invoice attachment.</summary>
@@ -32,6 +34,8 @@ public sealed class BookingConfirmationEmailService(
         long bookingId, long userId, BookingCancellationEmailInfo info, CancellationToken cancellationToken = default)
     {
         BookingConfirmationEmailDto? details = null;
+        var whatsApp = Task.CompletedTask;
+        var sms = Task.CompletedTask;
         try
         {
             details = await repository.GetConfirmationEmailDetailsAsync(bookingId, userId, cancellationToken);
@@ -40,6 +44,10 @@ public sealed class BookingConfirmationEmailService(
                 logger.LogWarning("Cancellation email skipped: booking {BookingId} not found for user {UserId}.", bookingId, userId);
                 return;
             }
+
+            // Started before the email checks, so a missing email address or SMTP setup does not block the WhatsApp message or SMS.
+            whatsApp = SendCancellationWhatsAppAsync(details, cancellationToken);
+            sms = SendCancellationSmsAsync(details, cancellationToken);
 
             if (string.IsNullOrWhiteSpace(details.CustomerEmail))
                 throw new InvalidOperationException("The booking has no customer email address.");
@@ -80,6 +88,36 @@ public sealed class BookingConfirmationEmailService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Booking cancellation email failed for booking {BookingId}.", bookingId);
+        }
+
+        await Task.WhenAll(whatsApp, sms);
+    }
+
+    /// <summary>The "booking cancelled" SMS. It never throws, so it cannot affect the other notifications or the cancellation.</summary>
+    private async Task SendCancellationSmsAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
+    {
+        if (cancellationSmsService is null) return;
+        try
+        {
+            await cancellationSmsService.SendBookingCancelledAsync(d, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Booking cancellation SMS step failed for booking {BookingId}.", d.BookingId);
+        }
+    }
+
+    /// <summary>The "booking cancelled" WhatsApp message. It never throws, so it cannot affect the email or the cancellation.</summary>
+    private async Task SendCancellationWhatsAppAsync(BookingConfirmationEmailDto d, CancellationToken cancellationToken)
+    {
+        if (cancellationWhatsAppService is null) return;
+        try
+        {
+            await cancellationWhatsAppService.SendBookingCancelledAsync(d, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Booking cancellation WhatsApp step failed for booking {BookingId}.", d.BookingId);
         }
     }
 

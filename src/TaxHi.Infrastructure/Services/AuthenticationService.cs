@@ -218,7 +218,8 @@ public sealed class AuthenticationService(
         if (!result.Accepted)
             return ResponseFactory.Failure<object>(StatusCodes.Status429TooManyRequests, "OTP resend is temporarily unavailable.", "OTP_RATE_LIMITED", result.RetryAfterSeconds);
 
-        await otpNotifier.SendAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), purpose, otp, cancellationToken);
+        if (!await otpNotifier.SendAsync(MobileNumberHelper.NormalizeMobile(request.MobileNumber), purpose, otp, cancellationToken))
+            return ResponseFactory.Failure<object>(StatusCodes.Status502BadGateway, "We could not send the OTP right now. Please try again shortly.", "OTP_SEND_FAILED", settings.OtpResendCooldownSeconds);
         return ResponseFactory.Success<object>(new { Expires = result.Expires }, "Cancellation OTP sent successfully.");
     }
 

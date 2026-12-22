@@ -472,7 +472,8 @@ public sealed partial class BookingService(
             if (!created.Accepted)
                 return ResponseFactory.Failure<object>(StatusCodes.Status429TooManyRequests, "OTP resend is temporarily unavailable.", "OTP_RATE_LIMITED", created.RetryAfterSeconds);
 
-            await otpNotifier.SendAsync(mobile, purpose, otp, cancellationToken);
+            if (!await otpNotifier.SendAsync(mobile, purpose, otp, cancellationToken))
+                return ResponseFactory.Failure<object>(StatusCodes.Status502BadGateway, "We could not send the OTP right now. Please try again shortly.", "OTP_SEND_FAILED", settings.OtpResendCooldownSeconds);
             return ResponseFactory.Success<object>(new { created.Expires, MaskedMobile = MobileNumberHelper.MaskMobile(mobile) }, "Cancellation OTP sent successfully.");
         }
         catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)

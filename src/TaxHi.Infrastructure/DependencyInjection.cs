@@ -68,6 +68,8 @@ public static class DependencyInjection
         services.AddHttpClient<IBookingConfirmationSmsService, BookingConfirmationSmsService>().RemoveAllLoggers();
         services.AddHttpClient<IBookingConfirmationWhatsAppService, BookingConfirmationWhatsAppService>().RemoveAllLoggers();
         services.AddHttpClient<IVendorBookingWhatsAppService, VendorBookingWhatsAppService>().RemoveAllLoggers();
+        services.AddHttpClient<IBookingCancellationWhatsAppService, BookingCancellationWhatsAppService>().RemoveAllLoggers();
+        services.AddHttpClient<IBookingCancellationSmsService, BookingCancellationSmsService>().RemoveAllLoggers();
         // Centralized API audit: the middleware only enqueues; a background writer persists (see database/ApiTransactionAudit.sql).
         services.AddSingleton<ApiAuditQueue>();
         services.AddSingleton<IApiAuditQueue>(sp => sp.GetRequiredService<ApiAuditQueue>());
