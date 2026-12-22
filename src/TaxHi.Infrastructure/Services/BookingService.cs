@@ -190,6 +190,30 @@ public sealed partial class BookingService(
                 : (route.PickupLatitude, route.PickupLongitude, route.DropLatitude, route.DropLongitude);
         }
 
+        var minutes = await LookUpRouteMinutesAsync(fromLat, fromLng, toLat, toLng, cancellationToken);
+        // Stored with the booking's route details too (they were saved as 0 when the client had no duration).
+        if (minutes is { } found && mode != TripModes.MultiCity && r.RouteDetails is { GoogleDurationMinutes: 0 } details)
+            details.GoogleDurationMinutes = found;
+        return minutes;
+    }
+
+    /// <summary>MultiCity only: driving minutes of every chained leg, in order; <paramref name="lastLegMinutes"/> is already known.</summary>
+    private async Task<List<int?>> ResolveMultiCityLegMinutesAsync(SaveBookingPaymentRequest r, int? lastLegMinutes, CancellationToken cancellationToken)
+    {
+        var minutes = new List<int?>();
+        if (r.Legs is not { Count: > 0 } legs || legs.Any(l => l is null))
+            return minutes;
+
+        foreach (var leg in MultiCityRules.Chain(legs).SkipLast(1))
+            minutes.Add(await LookUpRouteMinutesAsync((double?)leg.PickupLatitude, (double?)leg.PickupLongitude,
+                (double?)leg.DropLatitude, (double?)leg.DropLongitude, cancellationToken));
+        minutes.Add(lastLegMinutes);
+        return minutes;
+    }
+
+    /// <summary>Google's driving minutes between two points; null when unknown. Never fails the booking.</summary>
+    private async Task<int?> LookUpRouteMinutesAsync(double? fromLat, double? fromLng, double? toLat, double? toLng, CancellationToken cancellationToken)
+    {
         if (mapsService is null || fromLat is null || fromLng is null || toLat is null || toLng is null
             || (fromLat == 0 && fromLng == 0) || (toLat == 0 && toLng == 0))
             return null;
@@ -197,13 +221,7 @@ public sealed partial class BookingService(
         try
         {
             var response = await mapsService.GetRouteDurationMinutesAsync(fromLat.Value, fromLng.Value, toLat.Value, toLng.Value, cancellationToken);
-            var minutes = response.Success ? response.Data : 0;
-            if (minutes <= 0)
-                return null;
-            // Stored with the booking's route details too (they were saved as 0 when the client had no duration).
-            if (mode != TripModes.MultiCity && r.RouteDetails is { GoogleDurationMinutes: 0 } details)
-                details.GoogleDurationMinutes = minutes;
-            return minutes;
+            return response.Success && response.Data > 0 ? response.Data : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -263,6 +281,10 @@ public sealed partial class BookingService(
 
             var routeMinutes = await ResolveReturnRouteMinutesAsync(request, package?.PackageHours, cancellationToken);
             ReturnDateTimeResolver.Apply(request, package?.PackageHours, routeMinutes);
+            request.ReturnRouteMinutes = routeMinutes;
+            if (TripModes.Normalize(request.TripType) == TripModes.MultiCity)
+                ReturnDateTimeResolver.ApplyMultiCityLegTimes(request,
+                    await ResolveMultiCityLegMinutesAsync(request, routeMinutes, cancellationToken));
 
             var saved = await repository.SaveBookingPaymentAsync(request, userId, amounts!, BookingRepository.GenerateBookingNo(), BookingRepository.GetTripCode(), cancellationToken);
 

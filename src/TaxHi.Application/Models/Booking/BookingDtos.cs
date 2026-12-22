@@ -25,6 +25,8 @@ public sealed class SaveBookingPaymentRequest
     public string? Route { get; set; }
     public DateTime PickupDateTime { get; init; }
     public DateTime? ReturnDateTime { get; set; }
+    /// <summary>Set by the booking service, never by the client: the route duration behind ReturnDateTime.</summary>
+    [JsonIgnore] public int? ReturnRouteMinutes { get; set; }
     public DateOnly? DropDate { get; set; }
     public string PickupLocation { get; set; } = string.Empty;
     public string DropLocation { get; set; } = string.Empty;

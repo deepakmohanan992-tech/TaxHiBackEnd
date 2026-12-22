@@ -20,6 +20,15 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
 
 
 
+    /// <summary>
+    /// @RouteDurationMinutes of USP_SaveBookingPayment, sent for RoundTrip only: the procedure derives the outbound row's EndingTime and the
+    /// return row's StartingTime from it, and treats NULL as 0 (start = end). Null = not sent.
+    /// </summary>
+    internal static int? RoundTripRouteMinutes(SaveBookingPaymentRequest request) =>
+        TripModes.Normalize(request.TripType) == TripModes.RoundTrip && request.ReturnRouteMinutes is > 0 and <= 100000
+            ? request.ReturnRouteMinutes
+            : null;
+
     // Not wrapped in a client transaction: USP_SaveBookingPayment owns its transaction (with the per-vehicle
     // lock) and, for a repeated ClientRequestId, rolls back in its CATCH block and then returns the existing
     // booking. Inside an outer transaction that idempotent path would fail with error 266, so the procedure's
@@ -134,6 +143,8 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         // Sent only for MultiCity (needs USP_SaveBookingPayment_MultiCity.sql deployed); every other trip type is unchanged.
         if (multiCityLegs is not null)
             parameters.Add("MultiCityLegs", multiCityLegs, DbType.Xml);
+        if (RoundTripRouteMinutes(request) is { } routeMinutes)
+            parameters.Add("RouteDurationMinutes", routeMinutes, DbType.Int32);
         parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
         parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
         parameters.Add("AirportCharges", 0, DbType.Decimal);
