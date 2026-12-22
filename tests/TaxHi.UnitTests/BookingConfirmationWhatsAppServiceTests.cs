@@ -100,7 +100,7 @@ public class BookingConfirmationWhatsAppServiceTests
 
         var variables = payload["components"]!["body"]!["variables"]!.AsArray().Select(v => (string?)v).ToArray();
         Assert.Equal(7, variables.Length);
-        Assert.Equal("Southern Star Cabs(919447012345)", variables[1]);
+        Assert.Equal("Southern Star Cabs(ph - 919447012345)", variables[1]);
         Assert.Equal("Deepak Mohanan", variables[0]);
         Assert.Equal("One Way Drop", variables[2]);
     }
@@ -110,8 +110,8 @@ public class BookingConfirmationWhatsAppServiceTests
     [InlineData("", "Southern Star Cabs")]
     [InlineData("  ", "Southern Star Cabs")]
     [InlineData("12345", "Southern Star Cabs")]                                    // not a usable number
-    [InlineData("9447012345", "Southern Star Cabs(9447012345)")]
-    [InlineData("abc, 9447012345 / 9447099999", "Southern Star Cabs(9447012345)")] // first usable number
+    [InlineData("9447012345", "Southern Star Cabs(ph - 9447012345)")]
+    [InlineData("abc, 9447012345 / 9447099999", "Southern Star Cabs(ph - 9447012345)")] // first usable number
     public void VendorNameWithPhone_falls_back_to_the_name_alone(string? mobile, string expected)
     {
         var booking = Booking();

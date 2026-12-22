@@ -135,14 +135,14 @@ public sealed class BookingConfirmationWhatsAppService : IBookingConfirmationWha
     }
 
     /// <summary>
-    /// "Southern Star Cabs(9876543210)" for "Your {{2}} booking ...": the vendor name with the vendor master's ContactPersonMobile
-    /// (the first usable number, digits only) in parentheses, no space. Without a usable number it is the name alone.
+    /// "Southern Star Cabs(ph - 9876543210)" for "Your {{2}} booking ...": the vendor name with the vendor master's ContactPersonMobile
+    /// (the first usable number, digits only) in parentheses as "(ph - number)", no space before the bracket. Without a usable number it is the name alone.
     /// </summary>
     public static string VendorNameWithPhone(BookingConfirmationEmailDto d)
     {
         var name = Or(d.VendorName, "TaxHi");
         var phone = VendorBookingWhatsAppService.VendorRecipient(d);
-        return phone.Length == 0 ? name : $"{name}({phone})";
+        return phone.Length == 0 ? name : $"{name}(ph - {phone})";
     }
 
     private static string Setting(IConfiguration configuration, string key) => (configuration[$"{Section}:{key}"] ?? string.Empty).Trim();
