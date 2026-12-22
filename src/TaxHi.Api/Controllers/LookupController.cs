@@ -161,21 +161,6 @@ public sealed class LookupController(
         });
     }
 
-    /// <summary>
-    /// Phone country codes for country code selectors, from the external source in CountryCodesApi (no database):
-    /// Value = "India (+91)", India first, then by country name. Cached; 503 only when the source has never answered.
-    /// Anonymous, because the OTP login form needs it before sign-in.
-    /// </summary>
-    [AllowAnonymous]
-    [HttpGet("countryCodes")]
-    public async Task<ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>>> GetCountryCodes(
-        [FromServices] ICountryCodeService countryCodeService,
-        CancellationToken cancellationToken)
-    {
-        var response = await countryCodeService.GetCountryCodesAsync(cancellationToken);
-        return StatusCode(response.StatusCode, response);
-    }
-
     [HttpGet("recommended")]
     public ActionResult<CommonResponse<IReadOnlyList<SelectedItems>>> GetRecommended()
     {
