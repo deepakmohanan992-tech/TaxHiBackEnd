@@ -109,6 +109,10 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             request.DropDate?.ToDateTime(TimeOnly.MinValue),
             DbType.Date);
 
+        // Sent only when a RoundTrip chose one (needs BookingDropTime.sql deployed); otherwise the call is unchanged.
+        if (request.DropTime is { } dropTime)
+            parameters.Add("DropTime", dropTime.ToTimeSpan(), DbType.Time);
+
         parameters.Add("PickupLocation", request.PickupLocation.Trim(), DbType.String);
         parameters.Add("DropLocation", request.DropLocation.Trim(), DbType.String);
         parameters.Add("VendorId", request.VendorId, DbType.Int32);

@@ -22,6 +22,12 @@ public class ReturnDateTimeResolverTests
         Assert.Equal(new DateTime(2026, 12, 26, 0, 45, 0), ReturnDateTimeResolver.Resolve(Req("RoundTrip", drop: new DateOnly(2026, 12, 25)), null, 150));
     [Fact] public void RoundTrip_WithoutRoute_IsDropDateAtPickupTime() =>
         Assert.Equal(new DateTime(2026, 12, 25, 22, 15, 0), ReturnDateTimeResolver.Resolve(Req("RoundTrip", drop: new DateOnly(2026, 12, 25))));
+    [Fact] public void RoundTrip_ChosenDropTime_IsWhenTheReturnLegStarts()
+    {
+        var r = Req("RoundTrip", drop: new DateOnly(2026, 12, 25));
+        r.DropTime = new TimeOnly(9, 0);
+        Assert.Equal(new DateTime(2026, 12, 25, 11, 30, 0), ReturnDateTimeResolver.Resolve(r, null, 150));
+    }
     [Fact] public void RoundTrip_KeepsAClientSentReturnTime() =>
         Assert.Equal(new DateTime(2026, 12, 25, 9, 0, 0), ReturnDateTimeResolver.Resolve(Req("RoundTrip", ret: new DateTime(2026, 12, 25, 9, 0, 0)), null, 150));
 

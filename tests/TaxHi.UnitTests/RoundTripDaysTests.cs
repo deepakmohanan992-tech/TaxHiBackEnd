@@ -42,6 +42,25 @@ public class RoundTripDaysTests
     public void Validate_RejectsDropDateThatIsNotTheReturnDate() =>
         Assert.Equal("INVALID_DROP_DATE", BookingService.ValidateRoundTrip(Req(new DateTime(2026, 12, 12, 18, 0, 0), new DateOnly(2026, 12, 14)))?.Code);
 
+    [Theory]
+    [InlineData(8, 59, false)] // same day, before the pickup time
+    [InlineData(9, 0, true)]   // same day, at the pickup time
+    [InlineData(18, 30, true)]
+    public void Validate_SameDayDropTime_MustNotPrecedePickupTime(int hour, int minute, bool valid)
+    {
+        var r = Req(null, DateOnly.FromDateTime(Pickup));
+        r.DropTime = new TimeOnly(hour, minute);
+        Assert.Equal(valid ? null : "INVALID_DROP_TIME", BookingService.ValidateRoundTrip(r)?.Code);
+    }
+
+    [Fact]
+    public void Validate_LaterDayDropTime_MayBeEarlierThanPickupTime()
+    {
+        var r = Req(null, new DateOnly(2026, 12, 12));
+        r.DropTime = new TimeOnly(6, 0);
+        Assert.Null(BookingService.ValidateRoundTrip(r));
+    }
+
     [Fact]
     public void Validate_RejectsTripsLongerThanMax() =>
         Assert.Equal("ROUNDTRIP_TOO_LONG", BookingService.ValidateRoundTrip(Req(Pickup.AddDays(RoundTripDays.MaxDays + 1), null))?.Code);

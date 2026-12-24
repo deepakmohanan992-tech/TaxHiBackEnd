@@ -121,6 +121,13 @@ public sealed partial class BookingService(
             if (r.DropDate is { } drop && drop != DateOnly.FromDateTime(local))
                 return ("DropDate must be the date of ReturnDateTime for a round trip.", "INVALID_DROP_DATE");
         }
+        if (r.DropTime is { } dropTime)
+        {
+            var returnDate = r.DropDate
+                ?? DateOnly.FromDateTime(r.ReturnDateTime is { } sent ? RoundTripDays.ToLocalWallClock(sent) : pickup);
+            if (returnDate.ToDateTime(dropTime) < pickup)
+                return ("DropTime cannot be before the pickup time when returning on the pickup date.", "INVALID_DROP_TIME");
+        }
         if (RoundTripDays.Count(r.PickupDateTime, r.DropDate, r.ReturnDateTime) > RoundTripDays.MaxDays)
             return ($"A round trip can span at most {RoundTripDays.MaxDays} days.", "ROUNDTRIP_TOO_LONG");
         return null;
@@ -235,6 +242,8 @@ public sealed partial class BookingService(
         CancellationToken cancellationToken = default)
     {
         NormalizeMultiCity(request);
+        if (TripModes.Normalize(request.TripType) != TripModes.RoundTrip)
+            request.DropTime = null;
 
         var error = Validate(request, BookingSettings.RazorpayPlatformPercentage(configuration), out var amounts);
         if (error is not null)

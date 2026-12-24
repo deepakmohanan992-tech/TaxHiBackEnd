@@ -28,6 +28,8 @@ public sealed class SaveBookingPaymentRequest
     /// <summary>Set by the booking service, never by the client: the route duration behind ReturnDateTime.</summary>
     [JsonIgnore] public int? ReturnRouteMinutes { get; set; }
     public DateOnly? DropDate { get; set; }
+    /// <summary>RoundTrip only, optional: when the return journey starts on the return date ("HH:mm:ss"). Ignored for other trip types.</summary>
+    public TimeOnly? DropTime { get; set; }
     public string PickupLocation { get; set; } = string.Empty;
     public string DropLocation { get; set; } = string.Empty;
 
@@ -145,6 +147,8 @@ public sealed class BookingDto
     // Date & time
     public DateTime PickupDateTime { get; set; }
     public DateTime? DropDate { get; set; }
+    /// <summary>RoundTrip only: the drop time the customer chose; omitted when none was stored.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TimeSpan? DropTime { get; set; }
 
     // Trip & route
     public string? TripType { get; set; }

@@ -41,7 +41,7 @@ public static class ReturnDateTimeResolver
         {
             resolved = mode switch
             {
-                TripModes.RoundTrip => RoundTripReturn(r.DropDate ?? DateOnly.FromDateTime(pickup), pickup, minutes),
+                TripModes.RoundTrip => RoundTripReturn(r.DropDate ?? DateOnly.FromDateTime(pickup), pickup, r.DropTime, minutes),
                 TripModes.Local when packageHours is > 0 => pickup.AddHours(Math.Min((double)packageHours.Value, MaxHours)),
                 TripModes.Local or TripModes.Oneway or TripModes.Airport => Add(pickup, minutes),
                 _ => pickup
@@ -54,9 +54,9 @@ public static class ReturnDateTimeResolver
 
     private static DateTime Add(DateTime start, int? minutes) => minutes is { } m ? start.AddMinutes(m) : start;
 
-    private static DateTime RoundTripReturn(DateOnly drop, DateTime pickup, int? minutes)
+    private static DateTime RoundTripReturn(DateOnly drop, DateTime pickup, TimeOnly? dropTime, int? minutes)
     {
-        var departure = drop.ToDateTime(TimeOnly.FromDateTime(pickup));
+        var departure = drop.ToDateTime(dropTime ?? TimeOnly.FromDateTime(pickup));
         var outboundArrival = Add(pickup, minutes);
         return Add(departure < outboundArrival ? outboundArrival : departure, minutes);
     }
