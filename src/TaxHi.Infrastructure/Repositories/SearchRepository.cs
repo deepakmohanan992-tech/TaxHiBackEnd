@@ -67,6 +67,9 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
         parameters.Add("VendorId", request.VendorId, DbType.Int32);
         parameters.Add("FromDate", request.FromDate?.ToDateTime(TimeOnly.MinValue), DbType.Date);
         parameters.Add("ToDate", request.ToDate?.ToDateTime(TimeOnly.MinValue), DbType.Date);
+        // Only sent with a pickup date and time, so a date-only request calls the procedure exactly as before.
+        if (request.FromDate is { } pickupDate && request.PickupTime is { } pickupTime)
+            parameters.Add("PickupDateTime", pickupDate.ToDateTime(pickupTime), DbType.DateTime2);
         parameters.Add("PickupPlaceId", request.PickupPlaceId?.Trim(), DbType.String, size: 300);
         parameters.Add("PickupLatitude", request.PickupLatitude, DbType.Decimal, precision: 9, scale: 6);
         parameters.Add("PickupLongitude", request.PickupLongitude, DbType.Decimal, precision: 9, scale: 6);
@@ -106,6 +109,9 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
                 parameters.Add("AirportDirection", trip.AirportDirection, DbType.AnsiString, size: 10);
             }
             parameters.Add("YardDistances", BuildYardDistancesXml(yardDistances), DbType.Xml);
+            // Only sent for a journey that arrives on a later day, so other requests call the procedure as before.
+            if (trip.OvernightDays > 1)
+                parameters.Add("OvernightDays", trip.OvernightDays, DbType.Int32);
         }
 
         // A selected package (Local, Oneway or RoundTrip): only then is LocalPackageId sent, so every other request calls

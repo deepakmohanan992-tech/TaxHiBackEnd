@@ -29,6 +29,28 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             ? request.ReturnRouteMinutes
             : null;
 
+    /// <summary>
+    /// The new booking's pickup for USP_SaveBookingPayment's same-day availability check (the listing uses the same location):
+    /// the route details' pickup, or for MultiCity (no route details) Leg 1's pickup. Null = not sent, so the procedure
+    /// keeps its date-based check.
+    /// </summary>
+    internal static (string? PlaceId, decimal? Latitude, decimal? Longitude)? NewPickupLocation(SaveBookingPaymentRequest request)
+    {
+        if (request.RouteDetails is { } route)
+            return Location(route.PickupPlaceId, (decimal)Math.Clamp(route.PickupLatitude, -90, 90), (decimal)Math.Clamp(route.PickupLongitude, -180, 180));
+
+        return TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.Legs is [{ } first, ..]
+            ? Location(first.PickupPlaceId, first.PickupLatitude, first.PickupLongitude)
+            : null;
+
+        static (string?, decimal?, decimal?)? Location(string? placeId, decimal? latitude, decimal? longitude)
+        {
+            var id = string.IsNullOrWhiteSpace(placeId) ? null : placeId.Trim();
+            var hasCoordinates = latitude is >= -90 and <= 90 and not 0 && longitude is >= -180 and <= 180 and not 0;
+            return id is null && !hasCoordinates ? null : (id, hasCoordinates ? latitude : null, hasCoordinates ? longitude : null);
+        }
+    }
+
     // Not wrapped in a client transaction: USP_SaveBookingPayment owns its transaction (with the per-vehicle
     // lock) and, for a repeated ClientRequestId, rolls back in its CATCH block and then returns the existing
     // booking. Inside an outer transaction that idempotent path would fail with error 266, so the procedure's
@@ -152,6 +174,12 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
         parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
         parameters.Add("AirportCharges", 0, DbType.Decimal);
+        if (NewPickupLocation(request) is { } pickup)
+        {
+            parameters.Add("PickupPlaceId", pickup.PlaceId, DbType.String, size: 300);
+            parameters.Add("PickupLatitude", pickup.Latitude, DbType.Decimal, precision: 9, scale: 6);
+            parameters.Add("PickupLongitude", pickup.Longitude, DbType.Decimal, precision: 9, scale: 6);
+        }
 
         var command = new CommandDefinition(
             "USP_SaveBookingPayment",

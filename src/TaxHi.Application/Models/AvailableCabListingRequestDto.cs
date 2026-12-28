@@ -8,6 +8,12 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
     public DateOnly? FromDate { get; init; }
     public DateOnly? ToDate { get; init; }
 
+    /// <summary>Optional pickup time of day on FromDate ("HH:mm"). When sent, a vehicle whose journey ended earlier that day at the pickup location is listed as available; omitted keeps date-based availability.</summary>
+    public TimeOnly? PickupTime { get; init; }
+
+    /// <summary>RoundTrip only, optional: the time the return journey starts on ToDate ("HH:mm"); omitted = the pickup time.</summary>
+    public TimeOnly? ReturnTime { get; init; }
+
     [StringLength(300)] public string? PickupPlaceId { get; init; }
     [Range(-90, 90)] public decimal? PickupLatitude { get; init; }
     [Range(-180, 180)] public decimal? PickupLongitude { get; init; }
