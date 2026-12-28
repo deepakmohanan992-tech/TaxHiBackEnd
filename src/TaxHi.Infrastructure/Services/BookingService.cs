@@ -13,6 +13,7 @@ using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
 using TaxHi.Infrastructure.Helpers;
 using TaxHi.Infrastructure.Repositories;
+using TaxHi.Application.Models.Authentication;
 
 namespace TaxHi.Infrastructure.Services;
 
@@ -29,7 +30,9 @@ public sealed partial class BookingService(
     IBookingPackageRepository? packageRepository = null,
     IBookingLegRepository? legRepository = null,
     IBookingEngineStateService? stateService = null,
-    IGoogleMapsService? mapsService = null) : IBookingService
+    IGoogleMapsService? mapsService = null,
+    IEmailOtpSender? emailOtpSender = null,
+    IEmailUserRepository? emailUsers = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
@@ -489,9 +492,14 @@ public sealed partial class BookingService(
             if (statusError is not null)
                 return ResponseFactory.Failure<object>(statusError.StatusCode, statusError.Message, statusError.ErrorCode ?? "BOOKING_NOT_CANCELLABLE");
 
-            // The OTP goes to the account holder's own mobile number, not to a number typed into the booking.
+            // The OTP goes to the account holder's own mobile number (or, for an email-only account, its email),
+            // never to a number typed into the booking.
             var user = await authenticationRepository.GetUserByIdAsync(userId, cancellationToken);
-            if (user is null || !MobileNumberHelper.IsValidMobile(user.MobileNumber))
+            var emailOnly = emailUsers is not null && await emailUsers.IsEmailOnlyAsync(userId, cancellationToken);
+            var email = emailOnly ? (await authenticationRepository.GetAuthUserDetailsAsync(userId, null, cancellationToken))?.Email : null;
+            if (emailOnly && (string.IsNullOrWhiteSpace(email) || emailOtpSender is null))
+                return ResponseFactory.Failure<object>(StatusCodes.Status409Conflict, "No email address is registered for this account.", "EMAIL_NOT_AVAILABLE");
+            if (user is null || (!emailOnly && !MobileNumberHelper.IsValidMobile(user.MobileNumber)))
                 return ResponseFactory.Failure<object>(StatusCodes.Status409Conflict, "No valid mobile number is registered for this account.", "MOBILE_NOT_AVAILABLE");
 
             var settings = authenticationOptions.Value;
@@ -503,9 +511,12 @@ public sealed partial class BookingService(
             if (!created.Accepted)
                 return ResponseFactory.Failure<object>(StatusCodes.Status429TooManyRequests, "OTP resend is temporarily unavailable.", "OTP_RATE_LIMITED", created.RetryAfterSeconds);
 
-            if (!await otpNotifier.SendAsync(mobile, purpose, otp, cancellationToken))
+            var sent = emailOnly
+                ? await emailOtpSender!.SendAsync(email!, purpose, otp, cancellationToken)
+                : await otpNotifier.SendAsync(mobile, purpose, otp, cancellationToken);
+            if (!sent)
                 return ResponseFactory.Failure<object>(StatusCodes.Status502BadGateway, "We could not send the OTP right now. Please try again shortly.", "OTP_SEND_FAILED", settings.OtpResendCooldownSeconds);
-            return ResponseFactory.Success<object>(new { created.Expires, MaskedMobile = MobileNumberHelper.MaskMobile(mobile) }, "Cancellation OTP sent successfully.");
+            return ResponseFactory.Success<object>(new { created.Expires, MaskedMobile = emailOnly ? EmailOnlyAccount.MaskEmail(email!) : MobileNumberHelper.MaskMobile(mobile) }, "Cancellation OTP sent successfully.");
         }
         catch (SqlException ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -561,7 +572,8 @@ public sealed partial class BookingService(
 
             // OTP is checked last, after the cheap rejections, so a wrong booking never burns an attempt. It is mandatory.
             var user = await authenticationRepository.GetUserByIdAsync(userId, cancellationToken);
-            if (user is null || !MobileNumberHelper.IsValidMobile(user.MobileNumber))
+            if (user is null || (!MobileNumberHelper.IsValidMobile(user.MobileNumber)
+                && !(emailUsers is not null && await emailUsers.IsEmailOnlyAsync(userId, cancellationToken))))
                 return ResponseFactory.Failure<CancelBookingResponse>(StatusCodes.Status409Conflict, "No valid mobile number is registered for this account.", "MOBILE_NOT_AVAILABLE");
             var verification = await authenticationRepository.VerifyOtpAsync(
                 MobileNumberHelper.NormalizeMobile(user.MobileNumber), CancellationOtpPurpose(context.BookingId),

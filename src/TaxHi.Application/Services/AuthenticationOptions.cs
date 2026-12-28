@@ -11,4 +11,7 @@ public sealed class AuthenticationOptions
     public int OtpMaxAttempts { get; set; } = 5;
     public int OtpResendCooldownSeconds { get; set; } = 60;
     public int GuestAccessTokenDays { get; set; } = 1;
+    /// <summary>Email-only registration / login. Needs database/EmailOnlyUsers.sql first.</summary>
+    public bool EmailOnlyLoginEnabled { get; set; }
+    public int EmailOtpMaxSendsPerHour { get; set; } = 5;
 }

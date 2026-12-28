@@ -37,6 +37,8 @@ public static class DependencyInjection
         services.AddScoped<IAirportTerminalService, AirportTerminalService>();
         services.AddScoped<IAuthenticationRepository, AuthenticationRepository>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
+        services.AddScoped<IEmailUserRepository, EmailUserRepository>();
+        services.AddScoped<IEmailOtpSender, SmtpEmailOtpSender>();
         // Booking:* values are read straight from IConfiguration (see BookingSettings); validated once at startup as before.
         if (BookingSettings.HoldDurationMinutes(configuration) is not (> 0 and <= 1440))
             throw new InvalidOperationException("Booking:HoldDurationMinutes must be between 1 and 1440.");

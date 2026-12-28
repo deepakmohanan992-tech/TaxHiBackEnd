@@ -165,6 +165,21 @@ public class BookingCancellationWhatsAppServiceTests
         Assert.Same(booking, Assert.Single(whatsApp.Sent));
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)] // an email-only account gets no WhatsApp message
+    public async Task Cancellation_whatsapp_is_not_sent_to_email_only_users(bool emailOnly, int expected)
+    {
+        var whatsApp = new FakeWhatsApp();
+        var service = new BookingConfirmationEmailService(new FakeEmailRepo(Booking()), null!, null!, null!, null!,
+            new ConfigurationBuilder().Build(), NullLogger<BookingConfirmationEmailService>.Instance, whatsApp,
+            emailUsers: new BookingCancellationTests.FakeEmailUsers(emailOnly));
+
+        await service.SendBookingCancellationAsync(5, 1, new BookingCancellationEmailInfo("r", null, DateTime.Now, 0m, "NotApplicable"));
+
+        Assert.Equal(expected, whatsApp.Sent.Count);
+    }
+
     private static BookingCancellationWhatsAppService Create(Handler handler, IConfiguration configuration) =>
         new(new HttpClient(handler), configuration, NullLogger<BookingCancellationWhatsAppService>.Instance);
 

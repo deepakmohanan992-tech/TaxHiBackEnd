@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TaxHi.Application.Models.Authentication;
 
 public sealed class SendOtpRequest
@@ -55,6 +57,9 @@ public sealed class UserInfoDto
     public string? Name { get; init; }
     public string? Email { get; init; }
     public int? VendorId { get; init; }
+    /// <summary>"EMAIL_ONLY" for email-only accounts; omitted for mobile accounts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AuthChannel { get; init; }
 }
 
 public sealed class UpdateAccountSettingsRequest

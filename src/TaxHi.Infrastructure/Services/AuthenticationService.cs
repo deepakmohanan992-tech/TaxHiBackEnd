@@ -15,8 +15,10 @@ using TaxHi.Infrastructure.Helpers;
 
 namespace TaxHi.Infrastructure.Services;
 
-public sealed class AuthenticationService(
+public sealed partial class AuthenticationService(
     IAuthenticationRepository repository,
+    IEmailUserRepository emailUsers,
+    IEmailOtpSender emailOtpSender,
     IOtpNotifier otpNotifier,
     IOptions<AuthenticationOptions> options) : IAuthenticationService
 {
@@ -101,7 +103,8 @@ public sealed class AuthenticationService(
         {
             UserType = "Registered",
             UserId = user.UserId,
-            MobileNumber = user.MobileNumber,
+            // Email-only accounts have no mobile number; their stored key is not one.
+            MobileNumber = EmailOnlyAccount.IsKey(user.MobileNumber) ? string.Empty : user.MobileNumber,
             IsGuest = false,
             // The vendor the account was created under (null when usp_GetUserById does not return it), so the
             // client can tell whether this session belongs to the vendor it is showing.
@@ -125,11 +128,15 @@ public sealed class AuthenticationService(
         if (user is null || user.UserId != authenticatedUserId)
             return ResponseFactory.Failure<UserInfoDto>(StatusCodes.Status404NotFound, "User was not found.", "USER_NOT_FOUND");
 
-        return ResponseFactory.Success(user, "User details retrieved successfully.");
+        return ResponseFactory.Success(await ForClientAsync(user, cancellationToken), "User details retrieved successfully.");
     }
 
     public async Task<CommonResponse<UserInfoDto>> UpdateAccountSettingsAsync(long? authenticatedUserId, UpdateAccountSettingsRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.Id > 0 && authenticatedUserId == request.Id
+            && await emailUsers.IsEmailOnlyAsync(request.Id, cancellationToken))
+            return await UpdateEmailOnlyAccountAsync(request, cancellationToken);
+
         var name = request.Name?.Trim();
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
 
@@ -268,11 +275,14 @@ public sealed class AuthenticationService(
     {
         var now = DateTime.Now;
         var expires = now.AddMinutes(settings.AccessTokenMinutes);
+        var client = await ForClientAsync(user, cancellationToken);
         var claims = new List<Claim>
         {
-            new(JwtRegisteredClaimNames.Sub, user.UserId.ToString()),
-            new(ClaimTypes.MobilePhone, user.MobileNumber)
+            new(JwtRegisteredClaimNames.Sub, user.UserId.ToString())
         };
+
+        if (client.AuthChannel is null)
+            claims.Add(new Claim(ClaimTypes.MobilePhone, user.MobileNumber));
 
         if (!string.IsNullOrWhiteSpace(user.Email))
             claims.Add(new Claim(JwtRegisteredClaimNames.Email, user.Email));
@@ -286,7 +296,7 @@ public sealed class AuthenticationService(
             signingCredentials: new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.JwtSigningKey)), SecurityAlgorithms.HmacSha256)));
         var refreshToken = TokenHelper.CreateOpaqueToken();
         await repository.SaveRefreshTokenAsync(user.UserId, TokenHelper.Hash(refreshToken, settings.JwtSigningKey), now.AddDays(settings.RefreshTokenDays), cancellationToken);
-        return new TokenResponseDto { AccessToken = accessToken, RefreshToken = refreshToken, AccessTokenExpires = expires, User = user };
+        return new TokenResponseDto { AccessToken = accessToken, RefreshToken = refreshToken, AccessTokenExpires = expires, User = client };
     }
 
 }

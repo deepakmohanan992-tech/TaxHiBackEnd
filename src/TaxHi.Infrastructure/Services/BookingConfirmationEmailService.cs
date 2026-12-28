@@ -26,7 +26,8 @@ public sealed class BookingConfirmationEmailService(
     IConfiguration configuration,
     ILogger<BookingConfirmationEmailService> logger,
     IBookingCancellationWhatsAppService? cancellationWhatsAppService = null,
-    IBookingCancellationSmsService? cancellationSmsService = null) : IBookingConfirmationEmailService
+    IBookingCancellationSmsService? cancellationSmsService = null,
+    IEmailUserRepository? emailUsers = null) : IBookingConfirmationEmailService
 {
 
     /// <summary>Same vendor Gmail identity, branding and CC rule as the confirmation; no invoice attachment.</summary>
@@ -46,8 +47,12 @@ public sealed class BookingConfirmationEmailService(
             }
 
             // Started before the email checks, so a missing email address or SMTP setup does not block the WhatsApp message or SMS.
-            whatsApp = SendCancellationWhatsAppAsync(details, cancellationToken);
-            sms = SendCancellationSmsAsync(details, cancellationToken);
+            // Email-only users get neither.
+            if (!await IsEmailOnlyAsync(userId, cancellationToken))
+            {
+                whatsApp = SendCancellationWhatsAppAsync(details, cancellationToken);
+                sms = SendCancellationSmsAsync(details, cancellationToken);
+            }
 
             if (string.IsNullOrWhiteSpace(details.CustomerEmail))
                 throw new InvalidOperationException("The booking has no customer email address.");
@@ -144,12 +149,30 @@ public sealed class BookingConfirmationEmailService(
             return;
         }
 
+        // Email-only users are contacted by email alone; the vendor's messages are unaffected.
+        var emailOnly = await IsEmailOnlyAsync(userId, cancellationToken);
+
         await Task.WhenAll(
             SendOnceAsync(details, "customer", SendCustomerAsync, cancellationToken),
             SendOnceAsync(details, "vendor", SendVendorAsync, cancellationToken),
-            SendSmsOnceAsync(details, cancellationToken),
-            SendWhatsAppOnceAsync(details, cancellationToken),
+            emailOnly ? Task.CompletedTask : SendSmsOnceAsync(details, cancellationToken),
+            emailOnly ? Task.CompletedTask : SendWhatsAppOnceAsync(details, cancellationToken),
             SendVendorWhatsAppOnceAsync(details, cancellationToken));
+    }
+
+    /// <summary>False when it cannot be determined, so mobile users keep their messages.</summary>
+    private async Task<bool> IsEmailOnlyAsync(long userId, CancellationToken cancellationToken)
+    {
+        if (emailUsers is null) return false;
+        try
+        {
+            return await emailUsers.IsEmailOnlyAsync(userId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not read the communication channel of user {UserId}.", userId);
+            return false;
+        }
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ public class BookingCancellationTests
 {
     private sealed record Rig(BookingService Service, FakeCancelRepo Repo, FakeAuthRepo Auth, FakeCancelEmail Email, FakeNotifier Notifier);
 
-    private static Rig CreateRig(BookingCancellationContext? context, bool otpValid = true, bool emailThrows = false)
+    private static Rig CreateRig(BookingCancellationContext? context, bool otpValid = true, bool emailThrows = false, IEmailOtpSender? emailOtp = null, IEmailUserRepository? emailUsers = null)
     {
         var repo = new FakeCancelRepo { Context = context };
         var auth = new FakeAuthRepo { OtpValid = otpValid };
@@ -22,7 +22,7 @@ public class BookingCancellationTests
         var notifier = new FakeNotifier();
         var authOptions = Options.Create(new AuthenticationOptions { JwtSigningKey = new string('k', 40) });
         var service = new BookingService(repo, null!, null!, auth, notifier, authOptions,
-            email, new ConfigurationBuilder().Build(), NullLogger<BookingService>.Instance);
+            email, new ConfigurationBuilder().Build(), NullLogger<BookingService>.Instance, emailOtpSender: emailOtp, emailUsers: emailUsers);
         return new Rig(service, repo, auth, email, notifier);
     }
 
@@ -34,6 +34,38 @@ public class BookingCancellationTests
     };
 
     private static CancelBookingRequest Req(string reason = "Plans changed", string otp = "123456") => new() { BookingId = 5, Reason = reason, Otp = otp };
+
+    [Fact]
+    public async Task Email_only_user_gets_the_cancellation_otp_by_email_and_can_cancel_with_it()
+    {
+        var sender = new FakeEmailOtp();
+        var rig = CreateRig(Ctx(48), emailOtp: sender, emailUsers: new FakeEmailUsers(true));
+        rig.Auth.MobileNumber = "+14155550123"; // has a phone, and still gets the code by email
+        rig.Auth.Email = "jane@example.com";
+
+        var sent = await rig.Service.SendCancellationOtpAsync(new SendCancellationOtpRequest { BookingId = 5 }, 7);
+        var cancelled = await rig.Service.CancelBookingAsync(Req(), 7);
+
+        Assert.True(sent.Success);
+        Assert.Equal("jane@example.com", sender.SentTo);
+        Assert.Equal(0, rig.Notifier.Sent);
+        Assert.Contains("j***@example.com", System.Text.Json.JsonSerializer.Serialize(sent.Data));
+        Assert.True(cancelled.Success);
+    }
+
+    internal sealed class FakeEmailUsers(bool emailOnly) : IEmailUserRepository
+    {
+        public Task<UserInfoDto?> FindByEmailAsync(string email, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> IsEmailOnlyAsync(long userId, CancellationToken cancellationToken = default) => Task.FromResult(emailOnly);
+        public Task<UserInfoDto?> RegisterOrGetAsync(string accountKey, string email, string name, string? phoneNumber, int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<OtpSendCount> GetRecentOtpSendCountAsync(string accountKey, string purpose, int windowMinutes, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    }
+
+    private sealed class FakeEmailOtp : IEmailOtpSender
+    {
+        public string? SentTo;
+        public Task<bool> SendAsync(string email, string purpose, string otp, CancellationToken cancellationToken = default) { SentTo = email; return Task.FromResult(true); }
+    }
 
     [Theory]
     [InlineData(48, 1000, "Pending")]       // full refund window
@@ -295,6 +327,8 @@ public class BookingCancellationTests
         public bool OtpValid = true;
         public string FailureCode = "OTP_INVALID";
         public string? CreatedPurpose;
+        public string MobileNumber = "9876543210";
+        public string? Email;
 
         public Task<OtpCreateResult> CreateOtpAsync(string mobileNumber, string purpose, string otpHash, DateTime expires, int maxAttempts, int cooldownSeconds, CancellationToken cancellationToken = default)
         { CreatedPurpose = purpose; return Task.FromResult(new OtpCreateResult { Accepted = true, Expires = expires }); }
@@ -303,11 +337,12 @@ public class BookingCancellationTests
             Task.FromResult(new OtpVerificationResult { Success = OtpValid, FailureCode = OtpValid ? "" : FailureCode });
 
         public Task<UserInfoDto?> GetUserByIdAsync(long userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<UserInfoDto?>(new UserInfoDto { UserId = userId, MobileNumber = "9876543210" });
+            Task.FromResult<UserInfoDto?>(new UserInfoDto { UserId = userId, MobileNumber = MobileNumber });
 
         public Task<UserInfoDto> RegisterOrGetUserAsync(string mobileNumber, int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<UserInfoDto?> UpdateUserAsync(long userId, string mobileNumber, string name, string? email, int? vendorId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
-        public Task<UserInfoDto?> GetAuthUserDetailsAsync(long? userId, string? mobileNumber, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<UserInfoDto?> GetAuthUserDetailsAsync(long? userId, string? mobileNumber, CancellationToken cancellationToken = default) =>
+            Task.FromResult<UserInfoDto?>(new UserInfoDto { UserId = userId ?? 0, MobileNumber = MobileNumber, Email = Email });
         public Task SaveRefreshTokenAsync(long userId, string tokenHash, DateTime expires, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<RefreshTokenRecord?> ValidateRefreshTokenAsync(string tokenHash, CancellationToken cancellationToken = default) => throw new NotImplementedException();
         public Task<RefreshTokenStatus?> GetRefreshTokenStatusAsync(string tokenHash, CancellationToken cancellationToken = default) => throw new NotImplementedException();

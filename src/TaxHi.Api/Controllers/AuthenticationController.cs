@@ -26,6 +26,22 @@ public sealed class AuthenticationController(IAuthenticationService authenticati
         Execute(authenticationService.VerifyOtpAsync(request, userContext.VendorId, cancellationToken)); // vendor comes from the request context, never the payload
 
     [AllowAnonymous]
+    [EnableRateLimiting("otp")]
+    [HttpPost("email/sendOTP")]
+    public Task<ActionResult<CommonResponse<object>>> SendEmailOtp([FromBody] SendEmailOtpRequest request, CancellationToken cancellationToken) =>
+        Execute(authenticationService.SendEmailOtpAsync(request, cancellationToken));
+
+    [AllowAnonymous]
+    [HttpPost("email/verifyOTP")]
+    public Task<ActionResult<CommonResponse<object>>> VerifyEmailOtp([FromBody] VerifyEmailOtpRequest request, CancellationToken cancellationToken) =>
+        Execute(authenticationService.VerifyEmailOtpAsync(request, cancellationToken));
+
+    [AllowAnonymous]
+    [HttpPost("email/register")]
+    public Task<ActionResult<CommonResponse<TokenResponseDto>>> RegisterEmailUser([FromBody] RegisterEmailUserRequest request, CancellationToken cancellationToken) =>
+        Execute(authenticationService.RegisterEmailUserAsync(request, userContext.VendorId, cancellationToken));
+
+    [AllowAnonymous]
     [HttpPost("refreshToken")]
     public Task<ActionResult<CommonResponse<TokenResponseDto>>> RefreshToken([FromBody] RefreshTokenRequest request, CancellationToken cancellationToken) =>
         Execute(authenticationService.RefreshTokenAsync(request, cancellationToken));
