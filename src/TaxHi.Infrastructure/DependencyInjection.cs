@@ -47,6 +47,8 @@ public static class DependencyInjection
         if (BookingSettings.RazorpayPlatformPercentage(configuration) is not (>= 0 and <= 100))
             throw new InvalidOperationException("RazorpayPlatformPercentage must be between 0 and 100.");
         services.AddScoped<IBookingRepository, BookingRepository>();
+        services.AddScoped<IPickupLimitRepository, PickupLimitRepository>();
+        services.AddScoped<IPickupLimitService, PickupLimitService>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<IBookingInvoiceRepository, BookingInvoiceRepository>();
         services.AddScoped<IBookingInvoiceService, BookingInvoiceService>();

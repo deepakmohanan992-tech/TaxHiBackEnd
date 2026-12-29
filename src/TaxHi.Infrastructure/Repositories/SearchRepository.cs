@@ -108,11 +108,15 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
                 parameters.Add("AirportTerminalId", trip.AirportTerminalId, DbType.Int32);
                 parameters.Add("AirportDirection", trip.AirportDirection, DbType.AnsiString, size: 10);
             }
-            parameters.Add("YardDistances", BuildYardDistancesXml(yardDistances), DbType.Xml);
             // Only sent for a journey that arrives on a later day, so other requests call the procedure as before.
             if (trip.OvernightDays > 1)
                 parameters.Add("OvernightDays", trip.OvernightDays, DbType.Int32);
         }
+
+        // Trip modes price from the yard distances. Without a trip mode they are only there when a vendor restricts the pickup
+        // distance (MaxPickupDistanceKm), which the procedure applies in every mode.
+        if (trip is not null || yardDistances is not null)
+            parameters.Add("YardDistances", BuildYardDistancesXml(yardDistances), DbType.Xml);
 
         // A selected package (Local, Oneway or RoundTrip): only then is LocalPackageId sent, so every other request calls
         // the procedure exactly as before. Local sends its Mode here (the city travels as the pickup); Oneway / RoundTrip

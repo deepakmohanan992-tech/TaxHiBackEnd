@@ -19,4 +19,13 @@ public interface IYardDistanceService
     Task<IReadOnlyList<YardDistance>> GetVehicleYardDistancesAsync(
         AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default) =>
         GetYardDistancesAsync(request, trip, cancellationToken);
+
+    /// <summary>
+    /// For a listing without a trip mode (Local), which needs yard distances only for a vendor's maximum pickup distance:
+    /// the yard -> pickup distances of the yards with vehicles of restricted vendors, or null (nothing measured) when none
+    /// of the searched vendors has a restriction.
+    /// </summary>
+    Task<IReadOnlyList<YardDistance>?> GetPickupLimitDistancesAsync(
+        AvailableCabListingRequestDto request, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<YardDistance>?>(null);
 }

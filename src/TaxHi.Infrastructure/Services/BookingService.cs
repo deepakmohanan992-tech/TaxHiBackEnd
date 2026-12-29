@@ -32,7 +32,8 @@ public sealed partial class BookingService(
     IBookingEngineStateService? stateService = null,
     IGoogleMapsService? mapsService = null,
     IEmailOtpSender? emailOtpSender = null,
-    IEmailUserRepository? emailUsers = null) : IBookingService
+    IEmailUserRepository? emailUsers = null,
+    IPickupLimitService? pickupLimitService = null) : IBookingService
 {
     private const decimal PartPayPercent = 50m;
     private const decimal Tolerance = 0.01m;
@@ -261,6 +262,15 @@ public sealed partial class BookingService(
 
         try
         {
+            // Vendor maximum pickup distance (no-op for a vendor without one): the search applied it, but the pickup can be
+            // changed afterwards, so the booked vehicle is checked again against the pickup actually being booked.
+            if (pickupLimitService is not null)
+            {
+                var (latitude, longitude) = BookingPickup(request);
+                if (await pickupLimitService.ValidateAsync(request.VehicleDetailsId, latitude, longitude, cancellationToken) is { } tooFar)
+                    return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, tooFar.Message, tooFar.Code);
+            }
+
             // Optional package: only a request that selected a package for an Oneway / RoundTrip / Local trip is looked at.
             // When no package applies (or the lookup is unavailable) the booking goes through the existing logic untouched.
             var packageError = LocalPackageRules.ValidateRequest(request);
@@ -791,6 +801,16 @@ public sealed partial class BookingService(
                 locations.Add(new(route.DropPlaceId, (decimal)route.DropLatitude, (decimal)route.DropLongitude, "The drop location"));
         }
         return locations;
+    }
+
+    /// <summary>Where the vehicle has to go first: Leg 1's pickup for MultiCity, else the route's pickup, else the request's.</summary>
+    internal static (decimal? Latitude, decimal? Longitude) BookingPickup(SaveBookingPaymentRequest r)
+    {
+        if (TripModes.Normalize(r.TripType) == TripModes.MultiCity && r.Legs is { Count: > 0 } legs && legs[0] is { } first)
+            return (first.PickupLatitude, first.PickupLongitude);
+        if (r.RouteDetails is { } route && IsValidCoordinate(route.PickupLatitude, route.PickupLongitude))
+            return ((decimal)route.PickupLatitude, (decimal)route.PickupLongitude);
+        return (r.PickupLatitude, r.PickupLongitude);
     }
 
     private static bool IsValidRoute(TaxHi.Application.Models.Maps.BookingRouteDetailsDto r) =>

@@ -32,6 +32,9 @@ public sealed class SaveBookingPaymentRequest
     public TimeOnly? DropTime { get; set; }
     public string PickupLocation { get; set; } = string.Empty;
     public string DropLocation { get; set; } = string.Empty;
+    /// <summary>Optional pickup coordinates, used for the vendor's maximum pickup distance when RouteDetails is not sent. Not stored.</summary>
+    public decimal? PickupLatitude { get; init; }
+    public decimal? PickupLongitude { get; init; }
 
     // Vehicle
     public int VendorId { get; init; }

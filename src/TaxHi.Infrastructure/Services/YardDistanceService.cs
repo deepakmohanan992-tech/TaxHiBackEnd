@@ -23,6 +23,16 @@ public sealed class YardDistanceService(
         AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken = default) =>
         await MeasureAsync(await searchRepository.GetVendorYardsAsync(request.VendorId, cancellationToken, onlyYardsWithVehicles: true), request, trip, cancellationToken);
 
+    public async Task<IReadOnlyList<YardDistance>?> GetPickupLimitDistancesAsync(
+        AvailableCabListingRequestDto request, CancellationToken cancellationToken = default)
+    {
+        var yards = (await searchRepository.GetVendorYardsAsync(request.VendorId, cancellationToken, onlyYardsWithVehicles: true))
+            .Where(y => y.MaxPickupDistanceKm is not null)
+            .ToList();
+        // RoundTrip never measures the drop -> yard leg, so only the yard -> pickup distance is looked up.
+        return yards.Count == 0 ? null : await MeasureAsync(yards, request, new TripContext(TripModes.RoundTrip, 0), cancellationToken);
+    }
+
     private async Task<IReadOnlyList<YardDistance>> MeasureAsync(
         IReadOnlyList<VendorYard> yards, AvailableCabListingRequestDto request, TripContext trip, CancellationToken cancellationToken)
     {

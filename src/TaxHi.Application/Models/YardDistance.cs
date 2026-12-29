@@ -8,6 +8,17 @@ public sealed class VendorYard
     public string? YardName { get; set; }
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
+
+    /// <summary>The vendor's TaxhiBEVendorConfig.MaxPickupDistanceKm (yard -> pickup); null = no restriction. The procedure applies it.</summary>
+    public int? MaxPickupDistanceKm { get; set; }
+}
+
+/// <summary>A restricted vendor's maximum pickup distance with the vehicle's own active yard (no coordinates when it has none).</summary>
+public sealed class VehiclePickupLimit
+{
+    public int MaxPickupDistanceKm { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
 }
 
 /// <summary>

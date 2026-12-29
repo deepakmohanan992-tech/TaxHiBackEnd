@@ -245,6 +245,11 @@ public sealed class AvailableCabListingService(
             trip = trip with { OvernightDays = await OvernightDaysAsync(request, trip.Mode, cancellationToken) };
             yardDistances = await yardDistanceService.GetYardDistancesAsync(request, trip, cancellationToken);
         }
+        else
+        {
+            // Local / no mode is not priced from a yard, but a vendor's maximum pickup distance still applies.
+            yardDistances = await yardDistanceService.GetPickupLimitDistancesAsync(request, cancellationToken);
+        }
 
         return new Prepared(km, trip, yardDistances);
     }
