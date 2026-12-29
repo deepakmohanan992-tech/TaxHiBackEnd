@@ -20,8 +20,8 @@ public sealed partial class AuthenticationService
 
     public async Task<CommonResponse<object>> SendEmailOtpAsync(SendEmailOtpRequest request, CancellationToken cancellationToken = default)
     {
-        if (!settings.EmailOnlyLoginEnabled)
-            return ResponseFactory.Failure<object>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
+        //if (!settings.EmailOnlyLoginEnabled)
+        //    return ResponseFactory.Failure<object>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
         if (!TryNormalizeEmail(request.Email, out var email))
             return ResponseFactory.Failure<object>(StatusCodes.Status400BadRequest, InvalidEmailMessage, "INVALID_EMAIL");
 
@@ -47,8 +47,8 @@ public sealed partial class AuthenticationService
 
     public async Task<CommonResponse<object>> VerifyEmailOtpAsync(VerifyEmailOtpRequest request, CancellationToken cancellationToken = default)
     {
-        if (!settings.EmailOnlyLoginEnabled)
-            return ResponseFactory.Failure<object>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
+        //if (!settings.EmailOnlyLoginEnabled)
+        //    return ResponseFactory.Failure<object>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
         if (!TryNormalizeEmail(request.Email, out var email))
             return ResponseFactory.Failure<object>(StatusCodes.Status400BadRequest, InvalidEmailMessage, "INVALID_EMAIL");
         var otp = request.Otp?.Trim() ?? string.Empty;
@@ -81,8 +81,8 @@ public sealed partial class AuthenticationService
 
     public async Task<CommonResponse<TokenResponseDto>> RegisterEmailUserAsync(RegisterEmailUserRequest request, int? vendorId, CancellationToken cancellationToken = default)
     {
-        if (!settings.EmailOnlyLoginEnabled)
-            return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
+        //if (!settings.EmailOnlyLoginEnabled)
+        //    return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status404NotFound, DisabledMessage, "EMAIL_LOGIN_DISABLED");
         if (ReadRegistrationToken(request.RegistrationToken) is not { } email)
             return ResponseFactory.Failure<TokenResponseDto>(StatusCodes.Status401Unauthorized, "Your email verification has expired. Please request a new OTP.", "REGISTRATION_EXPIRED");
         var name = request.Name?.Trim() ?? string.Empty;
