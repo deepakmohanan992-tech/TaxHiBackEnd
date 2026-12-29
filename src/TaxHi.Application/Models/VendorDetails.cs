@@ -8,6 +8,9 @@ public sealed class VendorDetails
     public int VendorId { get; init; }
     public string VendorName { get; init; } = string.Empty;
 
+    /// <summary>dbo.TransportVendorMaster.ContactPersonMobile; null when the vendor has none.</summary>
+    public string? VendorContactNumber { get; init; }
+
     /// <summary>dbo.TaxhiBEVendorConfig.LogFileName as stored; not sent to clients, which get <see cref="VendorLogoUrl"/>.</summary>
     [JsonIgnore]
     public string? LogFileName { get; init; }
