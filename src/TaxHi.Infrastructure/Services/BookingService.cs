@@ -74,6 +74,8 @@ public sealed partial class BookingService(
         if (string.IsNullOrWhiteSpace(r.DropLocation) && !string.IsNullOrEmpty(last))
             r.DropLocation = last;
 
+        ClearPlaceholderLegTimes(r, chained);
+
         // Every leg becomes one VehicleBookingDetails row. Built from the legs when the client did not send them.
         r.MultiCityLegs ??= chained.Select((leg, i) => new MultiCityBookingLegDto
         {
@@ -169,6 +171,29 @@ public sealed partial class BookingService(
         if (r.DropDate is { } drop && drop < legs[^1].JourneyDate)
             return ("DropDate must cover the last leg's journey date.", "INVALID_DROP_DATE");
         return null;
+    }
+
+    /// <summary>
+    /// The website sends each MultiCity leg with EndingTime = StartingTime (the pickup time) because it does not know the arrival. A leg
+    /// cannot take no time, so such an EndingTime is dropped and worked out from the route; a later leg's StartingTime is dropped too
+    /// unless the customer chose a time for that leg.
+    /// </summary>
+    private static void ClearPlaceholderLegTimes(SaveBookingPaymentRequest r, List<MultiCityLegDto> chained)
+    {
+        if (r.MultiCityLegs is not { Count: > 0 } rows || rows.Any(l => l is null))
+            return;
+
+        var ordered = rows.Select((row, i) => (Row: row, Order: row.OrderNo ?? i + 1)).OrderBy(x => x.Order).Select(x => x.Row).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var row = ordered[i];
+            if (string.IsNullOrWhiteSpace(row.EndingTime) || row.EndingTime != row.StartingTime)
+                continue;
+
+            row.EndingTime = null;
+            if (i > 0 && (i >= chained.Count || chained[i].PickupTime is null))
+                row.StartingTime = null;
+        }
     }
 
     /// <summary>

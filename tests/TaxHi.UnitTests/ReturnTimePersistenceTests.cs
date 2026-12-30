@@ -79,6 +79,23 @@ public class ReturnTimePersistenceTests
         PickupLatitude = i + 1, PickupLongitude = 76, DropLatitude = i + 2, DropLongitude = 76
     }).ToList();
 
+    [Fact]
+    public async Task MultiCity_LegTimesSentAsThePickupTime_AreWorkedOutFromTheRoute()
+    {
+        // The website sends every leg with EndingTime = StartingTime = the pickup time.
+        var rows = Enumerable.Range(1, 3).Select(i => new MultiCityBookingLegDto
+        {
+            OrderNo = i, PickUpCity = $"C{i - 1}", DropCity = $"C{i}", JourneyDate = Day1, StartingTime = "19:45", EndingTime = "19:45"
+        }).ToList();
+        var request = Req("MultiCity", Day1, Pickup, Legs(0, 0, 0), rows);
+
+        var saved = await SaveAsync(request, _ => 60);
+
+        Assert.Equal(new[] { "19:45", "20:45", "21:45" }, saved.MultiCityLegs!.Select(l => l.StartingTime ?? "19:45"));
+        Assert.Equal(new[] { "20:45", "21:45", "22:45" }, saved.MultiCityLegs!.Select(l => l.EndingTime));
+        Assert.Equal(Day1.ToDateTime(new TimeOnly(22, 45)), saved.ReturnDateTime);
+    }
+
     [Theory] [InlineData("Oneway")] [InlineData("AirPort")] [InlineData("Local")]
     public async Task SingleRowTripTypes_AreUnchanged(string type)
     {
