@@ -25,8 +25,9 @@ public sealed class VehiclePickupLimit
 /// Road distances of one yard: ToPickupKm is yard -> pickup, ToDropKm is drop -> yard. The drop distance is measured only when the
 /// trip charges part of the way back to the yard (Oneway / Airport with a rate algorithm above 100); otherwise it stays null.
 /// A null distance means "could not be resolved": the procedure never treats it as 0 km.
+/// NearDrop: the yard is within its vendor's MaxPickupDistanceKm of the drop, so its cabs are listed wherever the pickup is.
 /// </summary>
-public sealed record YardDistance(int YardId, decimal? ToPickupKm, decimal? ToDropKm = null);
+public sealed record YardDistance(int YardId, decimal? ToPickupKm, decimal? ToDropKm = null, bool NearDrop = false);
 
 /// <summary>One airport charge applied to a listed vehicle.</summary>
 public sealed class AirportChargeItem

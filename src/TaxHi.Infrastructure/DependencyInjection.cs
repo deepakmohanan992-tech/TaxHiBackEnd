@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TaxHi.Application.Repositories;
 using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
+using TaxHi.Infrastructure.Helpers;
 using TaxHi.Infrastructure.Repositories;
 using TaxHi.Infrastructure.Services;
 
@@ -56,7 +57,8 @@ public static class DependencyInjection
         services.AddScoped<IBookingConfirmationEmailService, BookingConfirmationEmailService>();
         services.AddHttpClient<IPaymentService, PaymentService>();
         services.AddHttpClient(PaymentService.WebhookHealthClientName).RemoveAllLoggers();
-        services.AddHttpClient<IGoogleMapsService, GoogleMapsService>();
+        services.AddHttpClient<IGoogleMapsService, GoogleMapsService>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectCallback = Ipv4FirstConnector.ConnectAsync });
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
         services.AddScoped<IPickupWindowService, PickupWindowService>();

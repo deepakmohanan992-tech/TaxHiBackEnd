@@ -27,6 +27,18 @@ public class PickupLimitServiceTests
     [InlineData(40)]
     public async Task Beyond_the_limit_is_rejected(double km) => Assert.Equal("PICKUP_DISTANCE_EXCEEDED", (await Validate(Limit(30), (decimal)km))!.Value.Code);
 
+    [Theory]
+    [InlineData(10.0, true)]   // drop next to the yard
+    [InlineData(12.0, false)]  // drop far from the yard too
+    public async Task Pickup_too_far_is_allowed_only_when_the_yard_is_near_the_drop(double dropLatitude, bool allowed)
+    {
+        var service = new PickupLimitService(new FakeRepo(Limit(30)), new FakeRoute(null) { ByLatitude = true });
+
+        var result = await service.ValidateAsync(1, 13m, 80m, default, (decimal)dropLatitude, 76.3m);
+
+        Assert.Equal(allowed, result is null);
+    }
+
     [Fact]
     public async Task Unknown_distance_is_rejected() => Assert.Equal("PICKUP_DISTANCE_EXCEEDED", (await Validate(Limit(30), null))!.Value.Code);
 
@@ -56,9 +68,12 @@ public class PickupLimitServiceTests
 
     private sealed class FakeRoute(decimal? km) : IRouteDistanceService
     {
+        /// <summary>Distance from the latitude difference (about 111 km a degree) instead of the fixed value.</summary>
+        public bool ByLatitude;
+
         public Task<decimal> CalculateKmAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 
         public Task<decimal?> CalculateKmBetweenAsync(decimal? fromLatitude, decimal? fromLongitude, decimal? toLatitude, decimal? toLongitude, CancellationToken cancellationToken = default) =>
-            Task.FromResult(km);
+            Task.FromResult(ByLatitude ? Math.Abs(fromLatitude!.Value - toLatitude!.Value) * 111m : km);
     }
 }

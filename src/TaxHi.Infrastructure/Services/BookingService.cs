@@ -292,7 +292,8 @@ public sealed partial class BookingService(
             if (pickupLimitService is not null)
             {
                 var (latitude, longitude) = BookingPickup(request);
-                if (await pickupLimitService.ValidateAsync(request.VehicleDetailsId, latitude, longitude, cancellationToken) is { } tooFar)
+                var (dropLatitude, dropLongitude) = BookingDrop(request);
+                if (await pickupLimitService.ValidateAsync(request.VehicleDetailsId, latitude, longitude, cancellationToken, dropLatitude, dropLongitude) is { } tooFar)
                     return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, tooFar.Message, tooFar.Code);
             }
 
@@ -829,6 +830,15 @@ public sealed partial class BookingService(
     }
 
     /// <summary>Where the vehicle has to go first: Leg 1's pickup for MultiCity, else the route's pickup, else the request's.</summary>
+    internal static (decimal? Latitude, decimal? Longitude) BookingDrop(SaveBookingPaymentRequest r)
+    {
+        if (TripModes.Normalize(r.TripType) == TripModes.MultiCity && r.Legs is { Count: > 0 } legs && legs[^1] is { } last)
+            return (last.DropLatitude, last.DropLongitude);
+        if (r.RouteDetails is { } route && IsValidCoordinate(route.DropLatitude, route.DropLongitude))
+            return ((decimal)route.DropLatitude, (decimal)route.DropLongitude);
+        return (null, null);
+    }
+
     internal static (decimal? Latitude, decimal? Longitude) BookingPickup(SaveBookingPaymentRequest r)
     {
         if (TripModes.Normalize(r.TripType) == TripModes.MultiCity && r.Legs is { Count: > 0 } legs && legs[0] is { } first)
