@@ -25,6 +25,9 @@ public static class DependencyInjection
         Dapper.SqlMapper.Settings.CommandTimeout = commandTimeout;
         services.AddScoped<IDbConnection>(_ => new SqlConnection(connectionString));
         services.AddHttpContextAccessor();
+        // Every outgoing web call (maps, payment, webhook check, SMS, WhatsApp) tries IPv4 first; see Ipv4FirstConnector.
+        services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(
+            () => new SocketsHttpHandler { ConnectCallback = Ipv4FirstConnector.ConnectAsync }));
         services.AddScoped<IUserContext, UserContext>();
         services.AddScoped<ILookupRepository, LookupRepository>();
         services.AddScoped<IVendorService, VendorService>();
@@ -57,8 +60,7 @@ public static class DependencyInjection
         services.AddScoped<IBookingConfirmationEmailService, BookingConfirmationEmailService>();
         services.AddHttpClient<IPaymentService, PaymentService>();
         services.AddHttpClient(PaymentService.WebhookHealthClientName).RemoveAllLoggers();
-        services.AddHttpClient<IGoogleMapsService, GoogleMapsService>()
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectCallback = Ipv4FirstConnector.ConnectAsync });
+        services.AddHttpClient<IGoogleMapsService, GoogleMapsService>();
         services.AddScoped<IRouteDistanceService, RouteDistanceService>();
         services.AddScoped<IYardDistanceService, YardDistanceService>();
         services.AddScoped<IPickupWindowService, PickupWindowService>();
