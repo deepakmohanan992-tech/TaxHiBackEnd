@@ -25,12 +25,11 @@ public class EmailOnlyLoginTests
         private readonly WebApplicationFactory<Program> _factory;
         public readonly HttpClient Client;
 
-        public Rig(bool enabled = true)
+        public Rig()
         {
             _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseSetting("ApiAudit:Enabled", "false");
-                builder.UseSetting("Authentication:EmailOnlyLoginEnabled", enabled ? "true" : "false");
                 builder.UseSetting("Authentication:EmailOtpMaxSendsPerHour", "3");
                 builder.ConfigureTestServices(services =>
                 {
@@ -274,16 +273,6 @@ public class EmailOnlyLoginTests
         var response = await rig.Post(Send, new { email = "user6@example.com" });
 
         Assert.Equal("TOO_MANY_REQUESTS", Code(response.Body));
-    }
-
-    [Fact]
-    public async Task With_the_flag_off_the_email_endpoints_are_unavailable()
-    {
-        using var rig = new Rig(enabled: false);
-
-        Assert.Equal("EMAIL_LOGIN_DISABLED", Code((await rig.Post(Send, new { email = Email })).Body));
-        Assert.Equal("EMAIL_LOGIN_DISABLED", Code((await rig.Post(Verify, Otp("123456"))).Body));
-        Assert.Null(rig.Store.LastOtp);
     }
 
     private sealed class FakeStore : IAuthenticationRepository, IEmailUserRepository, IEmailOtpSender, IOtpNotifier

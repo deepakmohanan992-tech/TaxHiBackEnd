@@ -93,16 +93,17 @@ public class LoginTests
     }
 
     [Theory]
-    [InlineData("sendOTP")]
-    [InlineData("verifyOTP")]
-    [InlineData("register")]
-    public async Task Email_sign_in_endpoints_no_longer_exist(string endpoint)
+    [InlineData("sendOTP", HttpStatusCode.BadRequest)]
+    [InlineData("verifyOTP", HttpStatusCode.BadRequest)]
+    [InlineData("register", HttpStatusCode.Unauthorized)] // no registration token
+    public async Task Email_sign_in_endpoints_are_available_without_any_setting(string endpoint, HttpStatusCode expected)
     {
         using var rig = new Rig();
 
-        var response = await rig.Client.PostAsJsonAsync($"/api/Authentication/email/{endpoint}", new { email = Email });
+        // An empty request is rejected by validation, so nothing is emailed.
+        var response = await rig.Client.PostAsJsonAsync($"/api/Authentication/email/{endpoint}", new { });
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(expected, response.StatusCode);
     }
 
     private sealed class FakeStore : IAuthenticationRepository, IEmailUserRepository, IOtpNotifier
