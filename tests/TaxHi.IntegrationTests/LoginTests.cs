@@ -124,6 +124,13 @@ public class LoginTests
             return Task.FromResult(new OtpVerificationResult { Success = failure is null, FailureCode = failure ?? "" });
         }
 
+        public Task<UserInfoDto?> FindByEmailAsync(string email, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Users.Values.FirstOrDefault(u => u.AuthChannel == "EMAIL_ONLY" && u.Email == email));
+
+        // These tests never reach the send limit.
+        public Task<OtpSendCount> GetRecentOtpSendCountAsync(string accountKey, string purpose, int windowMinutes, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new OtpSendCount());
+
         public Task<UserInfoDto?> RegisterOrGetAsync(string accountKey, string email, string name, string? phoneNumber, int? vendorId, CancellationToken cancellationToken = default)
         {
             Users[accountKey] = new UserInfoDto { UserId = Users.GetValueOrDefault(accountKey)?.UserId ?? 11, MobileNumber = phoneNumber ?? accountKey, Email = email, Name = name, AuthChannel = "EMAIL_ONLY" };
