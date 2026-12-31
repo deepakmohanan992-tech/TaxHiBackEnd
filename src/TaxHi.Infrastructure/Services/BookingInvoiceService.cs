@@ -9,6 +9,7 @@ using TaxHi.Application.Models.Booking;
 using TaxHi.Application.Repositories;
 using TaxHi.Application.Services;
 using TaxHi.Infrastructure.Common;
+using TaxHi.Infrastructure.Helpers;
 using TaxHi.Infrastructure.Pdf;
 
 namespace TaxHi.Infrastructure.Services;
@@ -64,7 +65,8 @@ public sealed class BookingInvoiceService(
                 throw new InvalidOperationException($"Invoice path for booking {data.BookingNo} is outside the storage folder.");
 
             var logo = LoadLogo();
-            var vehicleImage = await LoadVehicleImageAsync(data.VehicleImageUrl, cancellationToken);
+            var vehicleImage = await LoadVehicleImageAsync(
+                SearchHelper.CombineUrl(configuration["ImageBaseUrl"], data.VehicleImageUrl), cancellationToken);
 
             // The customer invoice is the one tracked on the booking; it must succeed for the booking to have an invoice.
             await WritePdfAsync(fullPath, new CustomerInvoiceDocument(data, configuration, logo, vehicleImage).GeneratePdf(), cancellationToken);

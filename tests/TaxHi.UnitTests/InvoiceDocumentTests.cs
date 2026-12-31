@@ -53,6 +53,34 @@ public class InvoiceDocumentTests
     }
 
     [Fact]
+    public void Customer_invoice_renders_with_a_long_vendor_policy()
+    {
+        var data = Sample();
+        data.CancellationPolicy = "<ul>" + string.Concat(Enumerable.Repeat("<li><p>Free cancellation within the period.</p></li>", 80)) + "</ul>";
+        Assert.True(IsPdf(new CustomerInvoiceDocument(data, Config()).GeneratePdf()));
+    }
+
+    [Fact]
+    public void Policy_html_becomes_bullets_numbers_and_paragraphs()
+    {
+        var blocks = PolicyText.Parse("<ul><li><p>Free&nbsp;cancellation &amp; <b>refund</b>.</p></li></ul><ol><li>One</li><li>Two</li></ol><p>Contact us.</p>");
+
+        Assert.Equal(
+            [new PolicyBlock("Free cancellation & refund.", "•"), new PolicyBlock("One", "1."), new PolicyBlock("Two", "2."), new PolicyBlock("Contact us.")],
+            blocks);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    [InlineData("<p><br></p>")]
+    public void Empty_policy_has_no_blocks(string? policy) => Assert.Empty(PolicyText.Parse(policy));
+
+    [Fact]
+    public void Plain_text_policy_keeps_its_lines() =>
+        Assert.Equal([new PolicyBlock("First line"), new PolicyBlock("Charges < 50% apply")], PolicyText.Parse("First line\r\nCharges < 50% apply"));
+
+    [Fact]
     public void Vendor_invoice_renders_and_survives_undecodable_image() =>
         Assert.True(IsPdf(new VendorInvoiceDocument(Sample(), Config(), vehicleImage: [1, 2, 3]).GeneratePdf()));
 

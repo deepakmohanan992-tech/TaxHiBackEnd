@@ -43,7 +43,29 @@ public sealed class BookingInvoiceRepository(IDbConnection connection, IBookingL
             }
         }
 
+        invoice.CancellationPolicy = await GetCancellationPolicyAsync(invoice, cancellationToken);
+
         return invoice;
+    }
+
+    // The policy in force on the booking date, else the current one. A failure leaves it null; the voucher is still produced.
+    private async Task<string?> GetCancellationPolicyAsync(BookingInvoiceDto invoice, CancellationToken cancellationToken)
+    {
+        Task<string?> Read(string mode) => connection.QueryFirstOrDefaultAsync<string?>(new CommandDefinition(
+            "Usp_TaxhiBEVendorConfig",
+            new { mode, invoice.VendorId, OnDate = invoice.CreatedDate },
+            commandType: CommandType.StoredProcedure,
+            cancellationToken: cancellationToken));
+
+        try
+        {
+            var onBookingDate = await Read("get_policy_on");
+            return string.IsNullOrWhiteSpace(onBookingDate) ? await Read("get_policy") : onBookingDate;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     public async Task<BookingInvoiceFileInfo?> GetInvoiceFileInfoAsync(long bookingId, long userId, CancellationToken cancellationToken = default)

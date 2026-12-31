@@ -29,8 +29,9 @@ public sealed class VendorInvoiceDocument(
         var brand = Brand(configuration);
         var p = Payout(data, configuration);
 
-        Wordmark(col, brand, logo);
-        Eyebrow(col, "New booking", top: 22);
+        // Only when Invoice:LogoPath is configured; there is no text brand in the header.
+        if (logo is { Length: > 0 }) Wordmark(col, brand, logo);
+        Eyebrow(col, "New booking", top: logo is { Length: > 0 } ? 22 : 0);
         var customer = string.IsNullOrWhiteSpace(data.CustomerName) ? "A customer" : data.CustomerName;
         var when = data.PickupDateTime is { } pick ? $" picks up on {LongDate(pick)}." : " has booked a trip.";
         Heading(col, $"New booking confirmed! {customer}{when}", 16);

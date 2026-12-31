@@ -21,11 +21,13 @@ public sealed class CustomerInvoiceDocument(
 
     public void Compose(IDocumentContainer container) => Frame(container, col =>
     {
-        var brand = Brand(configuration);
+        // The voucher is issued in the vendor's name; the configured brand is only a fallback for a vendor without one.
+        var vendor = string.IsNullOrWhiteSpace(data.VendorName) ? Brand(configuration) : data.VendorName;
 
-        Wordmark(col, brand, logo);
-        Eyebrow(col, "Booking confirmed", top: 22);
-        Heading(col, string.IsNullOrWhiteSpace(data.VendorName) ? brand : data.VendorName);
+        // Only when Invoice:LogoPath is configured; otherwise the vendor name heads the page.
+        if (logo is { Length: > 0 }) Wordmark(col, vendor, logo);
+        Eyebrow(col, "Booking confirmed", top: logo is { Length: > 0 } ? 22 : 0);
+        Heading(col, vendor);
         Hero(col, vehicleImage, data.VehicleName);
         DateBand(col, "Pickup", data.PickupDateTime, "Drop", DropMoment(data), Route(data));
 
@@ -35,8 +37,8 @@ public sealed class CustomerInvoiceDocument(
             t.Span(string.IsNullOrWhiteSpace(data.CustomerName) ? "Customer" : data.CustomerName).Bold();
             t.Span(",");
         });
-        Paragraph(col, $"Greetings from {brand}!");
-        Paragraph(col, $"Thank you for choosing {brand} for your upcoming trip. We are delighted to confirm your booking with {data.VendorName}. Please review the details below.");
+        Paragraph(col, $"Greetings from {vendor}!");
+        Paragraph(col, $"Thank you for choosing {vendor} for your upcoming trip. We are delighted to confirm your booking. Please review the details below.");
 
         Section(col, "Your trip");
         Detail(col, "Booking reference", data.BookingNo, bold: true);
@@ -92,10 +94,31 @@ public sealed class CustomerInvoiceDocument(
         });
         NoteGroup(col, "Billing", new[] { "Any discrepancy in the bill amount will be considered within 24 hours of the invoice." });
 
+        Policy(col);
+
         ContactBand(col, "Should you have any questions or require further assistance, please do not hesitate to contact us. We will be happy to help.",
             data.VendorEmail, data.VendorPhone?.Trim());
-        Footer(col, $"We look forward to serving you with {data.VendorName}.", brand, configuration);
+        Footer(col, $"We look forward to serving you with {vendor}.", Brand(configuration), configuration);
     });
+
+    /// <summary>The vendor's cancellation policy; the section is left out when the vendor has not set one.</summary>
+    private void Policy(ColumnDescriptor col)
+    {
+        var blocks = PolicyText.Parse(data.CancellationPolicy);
+        if (blocks.Count == 0) return;
+
+        Section(col, "Cancellation policy");
+        foreach (var block in blocks)
+        {
+            col.Item().PaddingTop(2).Row(r =>
+            {
+                if (block.Marker is { } marker)
+                    r.ConstantItem(marker.Length > 1 ? 16 : 10).Text(marker).FontSize(8.5f).FontColor(Muted);
+
+                r.RelativeItem().Text(NormalizePdfText(block.Text)).FontSize(8.5f).FontColor(Muted);
+            });
+        }
+    }
 
     private bool IsPartPay => string.Equals(data.PaymentOption, "PartPay", StringComparison.OrdinalIgnoreCase);
 

@@ -150,7 +150,7 @@ internal static class InvoicePdfStyle
 
                 if (decoded is not null)
                 {
-                    c.Height(150).Image(decoded).FitArea();
+                    c.Height(150).AlignCenter().Image(decoded).FitArea();
                     return;
                 }
             }
@@ -448,8 +448,7 @@ internal static class InvoicePdfStyle
         var lines = new[]
         {
             brand,
-            cfg["Invoice:CompanyAddress"],
-            cfg["Invoice:Website"]
+            cfg["Invoice:CompanyAddress"]
         }
         .Where(s => !string.IsNullOrWhiteSpace(s))
         .Select(NormalizePdfText);
