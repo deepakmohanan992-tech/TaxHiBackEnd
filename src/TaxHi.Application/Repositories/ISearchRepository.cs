@@ -8,6 +8,13 @@ public interface ISearchRepository
         LocationSearchRequestDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Vehicles whose latest journey ended at / near the pickup shortly before FromDate + PickupTime (DeadKm not yet measured);
+    /// only VehicleDetailsId when it is set. Empty without a pickup date and time.
+    /// </summary>
+    Task<IReadOnlyList<NearbyDrop>> GetNearbyDropsAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<NearbyDrop>>([]);
+
     Task<PagedResult<AvailableCabListing>> GetAvailableCabListingAsync(
         AvailableCabListingRequestDto request,
         decimal km,

@@ -89,6 +89,17 @@ public sealed class AvailableCabListing
         }
     }
 
+    // Nearby drop-off auto-selection. Null, and left out of the JSON, unless this vehicle was picked for that reason.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? AutoSelected { get; set; }
+    /// <summary>NEARBY_DROP_WITHIN_6H.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AutoSelectedReason { get; set; }
+    /// <summary>The booking whose drop-off the vehicle is coming from; null for a trip not booked through TaxHi.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? ReferenceBookingId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? ReferenceTripId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateTime? PriorDropTime { get; set; }
+    /// <summary>Yard -> pickup km minus prior drop -> pickup km (never negative). YardToPickupKm is then the shorter of the two.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? EstimatedDeadKmSaved { get; set; }
+
     // Local-mode package fields. Null, and left out of the JSON, for every other listing.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? LocalPackageId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? PackageName { get; set; }

@@ -261,7 +261,8 @@ public sealed class PaymentService(
                         "This payment can no longer be processed.", "PAYMENT_NOT_PROCESSABLE");
             }
         }
-        catch (SqlException ex) when (ex.Number is 50002 or 1205) // vehicle lock timeout / deadlock victim; safe to retry
+        // Vehicle lock timeout / deadlock victim (state 52 once re-raised by the procedure); safe to retry.
+        catch (SqlException ex) when (ex.Number is 50002 or 1205 || ex is { Number: 50000, State: 52 })
         {
             logger.LogWarning(ex, "Lock contention while confirming payment (SQL error {Number}).", ex.Number);
             return ResponseFactory.Failure<PaymentVerificationResponse>(StatusCodes.Status409Conflict,

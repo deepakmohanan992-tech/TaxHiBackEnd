@@ -15,7 +15,8 @@ public sealed class AvailableCabListingService(
     IYardDistanceService yardDistanceService,
     ITripContextService tripContextService,
     IBookingEngineStateService stateService,
-    IGoogleMapsService? mapsService = null) : IAvailableCabListingService
+    IGoogleMapsService? mapsService = null,
+    IScheduleTravelService? scheduleService = null) : IAvailableCabListingService
 {
     private const int MaxPageSize = 100;
 
@@ -25,7 +26,12 @@ public sealed class AvailableCabListingService(
         if (prepared.Error is not null)
             return prepared.Error;
 
-        var result = await searchRepository.GetAvailableCabListingAsync(prepared.Request ?? request, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
+        var listingRequest = prepared.Request ?? request;
+        if (prepared.NearbyDrops is not null || prepared.Schedule is not null)
+            listingRequest = listingRequest.Copy(listingRequest.CurrentPage, listingRequest.PageSize, listingRequest.VendorId,
+                listingRequest.VehicleType, listingRequest.Seats, prepared.NearbyDrops, prepared.Schedule);
+
+        var result = await searchRepository.GetAvailableCabListingAsync(listingRequest, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
         AnnotateMultiCity(result.Items, prepared);
         return new AvailableCabListingOutcome(result);
     }
@@ -46,7 +52,9 @@ public sealed class AvailableCabListingService(
         int totalPages;
         do
         {
-            var pageRequest = prepared.Request is null && page == 1 ? firstPage : source.Copy(page, MaxPageSize, request.VendorId, request.VehicleType, request.Seats);
+            var pageRequest = prepared.Request is null && page == 1 && prepared.NearbyDrops is null && prepared.Schedule is null
+                ? firstPage
+                : source.Copy(page, MaxPageSize, request.VendorId, request.VehicleType, request.Seats, prepared.NearbyDrops, prepared.Schedule);
             var result = await searchRepository.GetAvailableCabListingAsync(pageRequest, prepared.Km, prepared.Trip, prepared.YardDistances, cancellationToken);
             if (result.Items is { Count: > 0 } items)
                 rows.AddRange(items);
@@ -68,7 +76,7 @@ public sealed class AvailableCabListingService(
         });
     }
 
-    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null, IReadOnlyList<MultiCityLegDto>? Legs = null);
+    private sealed record Prepared(decimal Km, TripContext? Trip, IReadOnlyList<YardDistance>? YardDistances, AvailableCabListingOutcome? Error = null, AvailableCabListingRequestDto? Request = null, IReadOnlyList<MultiCityLegDto>? Legs = null, IReadOnlyList<NearbyDrop>? NearbyDrops = null, ScheduleCheck? Schedule = null);
 
     private static Prepared Reject(string message, string errorCode) => new(0, null, null, AvailableCabListingOutcome.Fail(message, errorCode));
 
@@ -111,12 +119,16 @@ public sealed class AvailableCabListingService(
         // ReturnTripRatePerc is). The procedure's Oneway formula with rate algorithm 200 is exactly that loop, and the yard
         // distance service measures the last drop-off -> yard distance for it.
         var journey = request.ToOnewayJourney(legs[0], legs[^1]);
+        var (overnightDays, arrival) = await MultiCityDaysAsync(legs, request.PickupTime, cancellationToken);
         var trip = new TripContext(TripModes.Oneway, MultiCityRules.FullReturnRateAlgorithm)
         {
-            OvernightDays = await MultiCityDaysAsync(legs, request.PickupTime, cancellationToken)
+            OvernightDays = overnightDays
         };
         var yardDistances = await yardDistanceService.GetYardDistancesAsync(journey, trip, cancellationToken);
-        return new Prepared(journeyKm, trip, yardDistances, Request: journey, Legs: pricedLegs);
+        return new Prepared(journeyKm, trip, yardDistances, Request: journey, Legs: pricedLegs,
+            NearbyDrops: await NearbyDropsAsync(journey, cancellationToken),
+            // The journey ends at the last drop-off when the last leg arrives.
+            Schedule: await ScheduleAsync(journey, arrival, endsAtPickup: false, cancellationToken));
     }
 
     /// <summary>MultiCity rows carry the priced legs and the return-to-yard distance of the loop they were billed for.</summary>
@@ -135,32 +147,35 @@ public sealed class AvailableCabListingService(
 
     /// <summary>
     /// Only with a pickup date and time: the days from the pickup date to the final arrival by road duration (RoundTrip:
-    /// the return leg's arrival). 1 (no extra charge) when the duration cannot be obtained.
+    /// the return leg's arrival). 1 (no extra charge) when the duration cannot be obtained. Arrival is that date and time,
+    /// null when it cannot be worked out.
     /// </summary>
-    private async Task<int> OvernightDaysAsync(AvailableCabListingRequestDto request, string mode, CancellationToken cancellationToken)
+    private async Task<(int Days, DateTime? Arrival)> OvernightDaysAsync(AvailableCabListingRequestDto request, string mode, CancellationToken cancellationToken)
     {
         if (mapsService is null || mode is not (TripModes.Oneway or TripModes.Airport or TripModes.RoundTrip)
             || request.FromDate is not { } date || request.PickupTime is not { } time)
-            return 1;
+            return (1, null);
 
         var minutes = await RouteMinutesAsync(request.PickupLatitude, request.PickupLongitude, request.DropLatitude, request.DropLongitude, cancellationToken);
         var pickup = date.ToDateTime(time);
         if (mode != TripModes.RoundTrip)
-            return TripContext.CalendarDays(pickup, minutes);
+            return (TripContext.CalendarDays(pickup, minutes), minutes is { } oneway ? pickup.AddMinutes(oneway) : null);
 
-        return minutes is { } m
-            ? TripContext.DaysUntil(pickup, TripContext.RoundTripArrival(pickup, request.ToDate ?? date, request.ReturnTime, m))
-            : 1;
+        if (minutes is not { } m)
+            return (1, null);
+
+        var arrival = TripContext.RoundTripArrival(pickup, request.ToDate ?? date, request.ReturnTime, m);
+        return (TripContext.DaysUntil(pickup, arrival), arrival);
     }
 
     /// <summary>
     /// MultiCity: the last leg's arrival, with the leg times the booking gives (ReturnDateTimeResolver.ApplyMultiCityLegTimes):
     /// each leg starts at the pickup time of day on its date, or when the previous leg arrives if that is later.
     /// </summary>
-    private async Task<int> MultiCityDaysAsync(IReadOnlyList<MultiCityLegDto> legs, TimeOnly? requestTime, CancellationToken cancellationToken)
+    private async Task<(int Days, DateTime? Arrival)> MultiCityDaysAsync(IReadOnlyList<MultiCityLegDto> legs, TimeOnly? requestTime, CancellationToken cancellationToken)
     {
         if (mapsService is null || (legs[0].PickupTime ?? requestTime) is not { } time || legs.Any(l => l.PickupDate is null))
-            return 1;
+            return (1, null);
 
         DateTime? arrival = null;
         foreach (var leg in legs)
@@ -172,7 +187,7 @@ public sealed class AvailableCabListingService(
             arrival = minutes is { } m ? start.AddMinutes(m) : null;
         }
 
-        return arrival is { } last ? TripContext.DaysUntil(legs[0].PickupDate!.Value.ToDateTime(time), last) : 1;
+        return arrival is { } last ? (TripContext.DaysUntil(legs[0].PickupDate!.Value.ToDateTime(time), last), last) : (1, null);
     }
 
     private async Task<int?> RouteMinutesAsync(decimal? fromLat, decimal? fromLng, decimal? toLat, decimal? toLng, CancellationToken cancellationToken)
@@ -235,6 +250,7 @@ public sealed class AvailableCabListingService(
         // The rate algorithm and, for Airport mode, the terminal and direction are worked out here, not sent by the UI.
         TripContext? trip = null;
         IReadOnlyList<YardDistance>? yardDistances = null;
+        DateTime? arrival = null;
         if (tripMode)
         {
             var resolved = await tripContextService.ResolveAsync(request, km, cancellationToken);
@@ -242,7 +258,8 @@ public sealed class AvailableCabListingService(
                 return Reject(resolved.ErrorMessage!, resolved.ErrorCode!);
 
             trip = resolved!.Context!;
-            trip = trip with { OvernightDays = await OvernightDaysAsync(request, trip.Mode, cancellationToken) };
+            (var overnightDays, arrival) = await OvernightDaysAsync(request, trip.Mode, cancellationToken);
+            trip = trip with { OvernightDays = overnightDays };
             yardDistances = await yardDistanceService.GetYardDistancesAsync(request, trip, cancellationToken);
         }
         else
@@ -251,6 +268,54 @@ public sealed class AvailableCabListingService(
             yardDistances = await yardDistanceService.GetPickupLimitDistancesAsync(request, cancellationToken);
         }
 
-        return new Prepared(km, trip, yardDistances);
+        return new Prepared(km, trip, yardDistances, NearbyDrops: await NearbyDropsAsync(request, cancellationToken),
+            Schedule: await ScheduleAsync(request, arrival, endsAtPickup: trip?.Mode == TripModes.RoundTrip, cancellationToken));
+    }
+
+    /// <summary>
+    /// The drives between this trip and each vehicle's previous / next one. Null without a pickup date and time, so a
+    /// date-only search stays date based. A Local trip's end location is not known.
+    /// </summary>
+    private async Task<ScheduleCheck?> ScheduleAsync(AvailableCabListingRequestDto request, DateTime? arrival, bool endsAtPickup, CancellationToken cancellationToken)
+    {
+        if (scheduleService is null || request.FromDate is not { } date || request.PickupTime is not { } time)
+            return null;
+
+        var local = TripModes.Normalize(request.Mode) == TripModes.Local;
+        return await scheduleService.CheckAsync(new ScheduleQuery
+        {
+            VendorId = request.VendorId,
+            VehicleDetailsId = request.VehicleDetailsId is > 0 ? request.VehicleDetailsId : null,
+            PickupDateTime = date.ToDateTime(time),
+            EndDateTime = arrival,
+            PickupPlaceId = request.PickupPlaceId,
+            PickupLatitude = request.PickupLatitude,
+            PickupLongitude = request.PickupLongitude,
+            EndPlaceId = local ? null : endsAtPickup ? request.PickupPlaceId : request.DropPlaceId,
+            EndLatitude = local ? null : endsAtPickup ? request.PickupLatitude : request.DropLatitude,
+            EndLongitude = local ? null : endsAtPickup ? request.PickupLongitude : request.DropLongitude
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Vehicles coming from a drop-off at / near the pickup, each with the road km from that drop. Null when there is none,
+    /// so the listing, its order and its fares are then exactly the yard-based ones.
+    /// </summary>
+    private async Task<IReadOnlyList<NearbyDrop>?> NearbyDropsAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken)
+    {
+        var drops = await searchRepository.GetNearbyDropsAsync(request, cancellationToken);
+        if (drops.Count == 0)
+            return null;
+
+        foreach (var drop in drops)
+        {
+            // A journey matched by place id alone has no coordinates: it ended at the pickup itself.
+            drop.DeadKm = drop.DropLatitude is null || drop.DropLongitude is null
+                ? 0m
+                : await routeDistanceService.CalculateKmBetweenAsync(
+                    drop.DropLatitude, drop.DropLongitude, request.PickupLatitude, request.PickupLongitude, cancellationToken);
+        }
+
+        return drops;
     }
 }

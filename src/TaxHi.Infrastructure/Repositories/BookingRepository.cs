@@ -13,7 +13,10 @@ using TaxHi.Infrastructure.Models;
 
 namespace TaxHi.Infrastructure.Repositories;
 
-public sealed class BookingRepository(IDbConnection connection, IConfiguration configuration) : IBookingRepository
+public sealed class BookingRepository(
+    IDbConnection connection,
+    IConfiguration configuration,
+    IScheduleTravelService? scheduleService = null) : IBookingRepository
 {
     private const int MaxDeadlockAttempts = 3;
     private const int MaxBookingNoAttempts = 5;
@@ -42,13 +45,48 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         return TripModes.Normalize(request.TripType) == TripModes.MultiCity && request.Legs is [{ } first, ..]
             ? Location(first.PickupPlaceId, first.PickupLatitude, first.PickupLongitude)
             : null;
+    }
 
-        static (string?, decimal?, decimal?)? Location(string? placeId, decimal? latitude, decimal? longitude)
+    private static (string? PlaceId, decimal? Latitude, decimal? Longitude)? Location(string? placeId, decimal? latitude, decimal? longitude)
+    {
+        var id = string.IsNullOrWhiteSpace(placeId) ? null : placeId.Trim();
+        var hasCoordinates = latitude is >= -90 and <= 90 and not 0 && longitude is >= -180 and <= 180 and not 0;
+        return id is null && !hasCoordinates ? null : (id, hasCoordinates ? latitude : null, hasCoordinates ? longitude : null);
+    }
+
+    /// <summary>
+    /// The new booking as the travel-time check sees it. A round trip ends at its pickup, MultiCity at its last drop-off;
+    /// a Local trip's end location is not known.
+    /// </summary>
+    internal static ScheduleQuery ScheduleOf(SaveBookingPaymentRequest request)
+    {
+        var pickup = NewPickupLocation(request);
+        var mode = TripModes.Normalize(request.TripType);
+        var end = mode switch
         {
-            var id = string.IsNullOrWhiteSpace(placeId) ? null : placeId.Trim();
-            var hasCoordinates = latitude is >= -90 and <= 90 and not 0 && longitude is >= -180 and <= 180 and not 0;
-            return id is null && !hasCoordinates ? null : (id, hasCoordinates ? latitude : null, hasCoordinates ? longitude : null);
-        }
+            TripModes.Local => null,
+            TripModes.RoundTrip => pickup,
+            TripModes.MultiCity => request.Legs is [.., { } last]
+                ? Location(last.DropPlaceId, last.DropLatitude, last.DropLongitude)
+                : null,
+            _ => request.RouteDetails is { } route
+                ? Location(route.DropPlaceId, (decimal)Math.Clamp(route.DropLatitude, -90, 90), (decimal)Math.Clamp(route.DropLongitude, -180, 180))
+                : null
+        };
+
+        return new ScheduleQuery
+        {
+            VendorId = request.VendorId,
+            VehicleDetailsId = request.VehicleDetailsId,
+            PickupDateTime = request.PickupDateTime,
+            EndDateTime = request.ReturnDateTime,
+            PickupPlaceId = pickup?.PlaceId,
+            PickupLatitude = pickup?.Latitude,
+            PickupLongitude = pickup?.Longitude,
+            EndPlaceId = end?.PlaceId,
+            EndLatitude = end?.Latitude,
+            EndLongitude = end?.Longitude
+        };
     }
 
     // Not wrapped in a client transaction: USP_SaveBookingPayment owns its transaction (with the per-vehicle
@@ -179,6 +217,16 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             parameters.Add("PickupPlaceId", pickup.PlaceId, DbType.String, size: 300);
             parameters.Add("PickupLatitude", pickup.Latitude, DbType.Decimal, precision: 9, scale: 6);
             parameters.Add("PickupLongitude", pickup.Longitude, DbType.Decimal, precision: 9, scale: 6);
+        }
+
+        // The listing's travel-time check again, so the procedure can re-apply it under the vehicle lock.
+        if (scheduleService is not null
+            && await scheduleService.CheckAsync(ScheduleOf(request), cancellationToken) is { } schedule)
+        {
+            parameters.Add("ScheduleTravel", schedule.TravelXml, DbType.Xml);
+            parameters.Add("TripEndPlaceId", schedule.Trip.EndPlaceId?.Trim(), DbType.String, size: 300);
+            parameters.Add("TripEndLatitude", schedule.Trip.EndLatitude, DbType.Decimal, precision: 9, scale: 6);
+            parameters.Add("TripEndLongitude", schedule.Trip.EndLongitude, DbType.Decimal, precision: 9, scale: 6);
         }
 
         var command = new CommandDefinition(
@@ -321,7 +369,7 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
             cancellationToken);
     }
 
-    public Task<GatewayPaymentResult> ConfirmGatewayPaymentAsync(
+    public async Task<GatewayPaymentResult> ConfirmGatewayPaymentAsync(
         string gatewayOrderId, string gatewayPaymentId, long? amountPaise, string? paymentMethod,
         string? eventId, string? eventType, CancellationToken cancellationToken = default)
     {
@@ -334,7 +382,11 @@ public sealed class BookingRepository(IDbConnection connection, IConfiguration c
         parameters.Add("EventType", eventType, DbType.AnsiString, size: 60);
         parameters.Add("HoldMinutes", BookingSettings.HoldDurationMinutes(configuration), DbType.Int32);
         parameters.Add("LockTimeoutMs", BookingSettings.LockTimeoutMilliseconds(configuration), DbType.Int32);
-        return RunGatewayProcedureAsync("USP_ConfirmBookingGatewayPayment", parameters, cancellationToken);
+        // A lapsed booking is re-validated by the procedure, with the travel-time check too.
+        if (scheduleService is not null
+            && await scheduleService.CheckAsync(new ScheduleQuery { GatewayOrderId = gatewayOrderId }, cancellationToken) is { } schedule)
+            parameters.Add("ScheduleTravel", schedule.TravelXml, DbType.Xml);
+        return await RunGatewayProcedureAsync("USP_ConfirmBookingGatewayPayment", parameters, cancellationToken);
     }
 
     public Task<GatewayPaymentResult> CancelPaymentAttemptAsync(

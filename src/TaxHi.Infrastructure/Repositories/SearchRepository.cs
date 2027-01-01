@@ -1,6 +1,8 @@
 using System.Data;
+using System.Globalization;
 using System.Xml.Linq;
 using Dapper;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using TaxHi.Application.Models;
 using TaxHi.Application.Repositories;
@@ -137,6 +139,20 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             parameters.Add("LocalPackageId", request.LocalPackageId, DbType.Int32);
         }
 
+        // Only sent when a vehicle is coming from a nearby drop-off, so other requests call the procedure as before.
+        if (request.NearbyDrops is { Count: > 0 } drops)
+            parameters.Add("NearbyDrops", BuildNearbyDropsXml(drops), DbType.Xml);
+
+        // Travel-time check (ScheduleAvailability): only sent with a pickup date and time once the script is deployed.
+        if (request.Schedule is { } schedule)
+        {
+            parameters.Add("ScheduleTravel", schedule.TravelXml, DbType.Xml);
+            parameters.Add("TripEndDateTime", schedule.Trip.EndDateTime, DbType.DateTime2);
+            parameters.Add("TripEndPlaceId", schedule.Trip.EndPlaceId?.Trim(), DbType.String, size: 300);
+            parameters.Add("TripEndLatitude", schedule.Trip.EndLatitude, DbType.Decimal, precision: 9, scale: 6);
+            parameters.Add("TripEndLongitude", schedule.Trip.EndLongitude, DbType.Decimal, precision: 9, scale: 6);
+        }
+
         var command = new CommandDefinition(
             commandText: "USP_GetAvailableCabListing",
             parameters: parameters,
@@ -221,6 +237,47 @@ public sealed class SearchRepository(IDbConnection connection, IConfiguration co
             .OrderByDescending(v => v)
             .Select(v => new SelectedItems { Id = v == "1" ? 1 : 0, Value = v == "1" ? "AC" : "Non-AC" })
             .ToList();
+
+    public async Task<IReadOnlyList<NearbyDrop>> GetNearbyDropsAsync(AvailableCabListingRequestDto request, CancellationToken cancellationToken = default)
+    {
+        if (request.FromDate is not { } date || request.PickupTime is not { } time)
+            return [];
+
+        var parameters = new DynamicParameters();
+        parameters.Add("VendorId", request.VendorId, DbType.Int32);
+        parameters.Add("PickupDateTime", date.ToDateTime(time), DbType.DateTime2);
+        parameters.Add("PickupPlaceId", request.PickupPlaceId?.Trim(), DbType.String, size: 300);
+        parameters.Add("PickupLatitude", request.PickupLatitude, DbType.Decimal, precision: 9, scale: 6);
+        parameters.Add("PickupLongitude", request.PickupLongitude, DbType.Decimal, precision: 9, scale: 6);
+        parameters.Add("VehicleDetailsId", request.VehicleDetailsId is > 0 ? request.VehicleDetailsId : null, DbType.Int32);
+
+        try
+        {
+            return (await connection.QueryAsync<NearbyDrop>(new CommandDefinition(
+                commandText: "USP_GetNearbyDropVehicles",
+                parameters: parameters,
+                commandType: CommandType.StoredProcedure,
+                cancellationToken: cancellationToken))).AsList();
+        }
+        // 2812 = procedure not found: NearbyDropAutoSelection.sql is not deployed yet, so nothing is auto-selected.
+        catch (SqlException ex) when (ex.Number == 2812)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>&lt;Drops&gt;&lt;Drop Id PriorDropTime DeadKm TripId BookingId/&gt;&lt;/Drops&gt;. An unknown value is left out.</summary>
+    internal static string BuildNearbyDropsXml(IReadOnlyList<NearbyDrop> drops) =>
+        new XElement("Drops", drops.Select(d =>
+        {
+            var drop = new XElement("Drop",
+                new XAttribute("Id", d.VehicleDetailsId),
+                new XAttribute("PriorDropTime", d.PriorDropTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture)));
+            if (d.DeadKm is { } km) drop.Add(new XAttribute("DeadKm", km));
+            if (d.TripId is { } trip) drop.Add(new XAttribute("TripId", trip));
+            if (d.BookingId is { } booking) drop.Add(new XAttribute("BookingId", booking));
+            return drop;
+        })).ToString(SaveOptions.DisableFormatting);
 
     /// <summary>&lt;Yards&gt;&lt;Yard Id ToPickupKm ToDropKm/&gt;&lt;/Yards&gt;. A distance that is not known is left out, never written as 0.</summary>
     internal static string BuildYardDistancesXml(IReadOnlyList<YardDistance>? yardDistances) =>

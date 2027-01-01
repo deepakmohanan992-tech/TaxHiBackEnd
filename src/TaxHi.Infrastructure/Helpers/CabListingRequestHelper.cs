@@ -11,7 +11,9 @@ internal static class CabListingRequestHelper
         int pageSize,
         int? vendorId,
         List<int>? vehicleType,
-        int seats) => new()
+        int seats,
+        IReadOnlyList<NearbyDrop>? nearbyDrops = null,
+        ScheduleCheck? schedule = null) => new()
     {
         CurrentPage = currentPage,
         PageSize = pageSize,
@@ -37,7 +39,9 @@ internal static class CabListingRequestHelper
         LocalPackageId = request.LocalPackageId,
         Legs = request.Legs,
         SkipPackageRate = request.SkipPackageRate,
-        IsMultiCity = request.IsMultiCity
+        IsMultiCity = request.IsMultiCity,
+        NearbyDrops = nearbyDrops,
+        Schedule = schedule
     };
 
     /// <summary>

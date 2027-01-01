@@ -293,7 +293,7 @@ public sealed partial class BookingService(
             {
                 var (latitude, longitude) = BookingPickup(request);
                 var (dropLatitude, dropLongitude) = BookingDrop(request);
-                if (await pickupLimitService.ValidateAsync(request.VehicleDetailsId, latitude, longitude, cancellationToken, dropLatitude, dropLongitude) is { } tooFar)
+                if (await pickupLimitService.ValidateAsync(request.VehicleDetailsId, latitude, longitude, cancellationToken, dropLatitude, dropLongitude, request.PickupDateTime) is { } tooFar)
                     return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest, tooFar.Message, tooFar.Code);
             }
 
@@ -389,13 +389,21 @@ public sealed partial class BookingService(
                 ? "This booking request was already processed. Returning the existing booking."
                 : "Booking saved successfully. Payment is pending.");
         }
-        catch (SqlException ex) when (ex.Number == 50003)
+        // The procedure re-raises its errors as 50000 but keeps the state: 54 = already reserved, 53 = marked unavailable by the vendor.
+        catch (SqlException ex) when (ex.Number == 50003 || ex is { Number: 50000, State: 54 })
         {
             return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest,
                 "This vehicle has already been reserved for the selected date and time. Please select another vehicle or date.",
                 "VEHICLE_ALREADY_RESERVED");
         }
-        catch (SqlException ex) when (ex.Number is 50002 or 1205) // vehicle lock timeout / deadlock victim
+        catch (SqlException ex) when (ex is { Number: 50000, State: 53 })
+        {
+            return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status400BadRequest,
+                "This vehicle is not available for the selected dates. Please select another vehicle or date.",
+                "VEHICLE_UNAVAILABLE");
+        }
+        // Vehicle lock timeout / deadlock victim (state 52 once re-raised by the procedure).
+        catch (SqlException ex) when (ex.Number is 50002 or 1205 || ex is { Number: 50000, State: 52 })
         {
             logger.LogWarning(ex, "Vehicle booking lock contention (SQL error {Number}).", ex.Number);
             return ResponseFactory.Failure<SaveBookingPaymentResponse>(StatusCodes.Status409Conflict,

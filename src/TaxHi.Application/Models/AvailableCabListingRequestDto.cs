@@ -43,6 +43,14 @@ public sealed class AvailableCabListingRequestDto : PaginationRequest
     /// <summary>MultiCity mode only: the ordered legs (at least one). Ignored for every other mode. The top-level pickup/drop fields are then derived from the first pickup and the last drop.</summary>
     public List<MultiCityLegDto>? Legs { get; init; }
 
+    /// <summary>Set by the API only (never read from the request body): vehicles coming from a nearby drop-off.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<NearbyDrop>? NearbyDrops { get; init; }
+
+    /// <summary>Set by the API only: drive times to and from each vehicle's neighbouring trips.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ScheduleCheck? Schedule { get; init; }
+
     /// <summary>Set by the API only (never read from the request body): the listing is priced by its own distance/fare logic and the automatic package-rate selection is skipped. Used for MultiCity, which is priced as a Oneway journey.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool SkipPackageRate { get; init; }
